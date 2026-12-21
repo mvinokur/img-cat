@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Каталог продукции и медиафайлов</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased" x-data="catalogApp()" x-init="init()">
+
+    <!-- ==================== СКРЫТАЯ СТРАНИЦА ЗАГРУЗКИ (/upload-items) ==================== -->
+    <template x-if="isUploadPage">
+        <div class="min-h-screen bg-slate-100 py-10 px-4">
+            <div class="max-w-4xl mx-auto space-y-6">
+                <div class="flex items-center justify-between bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <div>
+                        <h1 class="text-2xl font-bold text-slate-900">Загрузка медиафайлов и словарь категорий</h1>
+                        <p class="text-sm text-slate-500 mt-1">Перетащите .zip архив (с папками «Экспорт(без фона)» и «Экспорт(белый фон)») или отдельные .jpg/.png файлы</p>
+                    </div>
+                    <a href="/" class="px-4 py-2 bg-slate-800 text-white text-sm font-medium rounded-lg hover:bg-slate-700">← В каталог</a>
+                </div>
+
+                <!-- Зона Drag & Drop -->
+                <div 
+                    @dragover.prevent="dragOver = true"
+                    @dragleave.prevent="dragOver = false"
+                    @drop.prevent="handleDrop($event)"
+                    @click="$refs.fileInput.click()"
+                    :class="dragOver ? 'border-blue-500 bg-blue-50' : 'border-slate-300 bg-white hover:bg-slate-50'"
+                    class="border-2 border-dashed rounded-xl p-12 text-center cursor-pointer transition-colors shadow-sm"
+                >
+                    <input type="file" multiple accept=".jpg,.jpeg,.png,.zip" x-ref="fileInput" @change="handleFileSelect($event)" class="hidden">
+                    <div class="text-4xl mb-3">📦</div>
+                    <p class="text-lg font-semibold text-slate-700" x-show="!uploading">Перетащите файлы или ZIP-архив сюда, либо нажмите для выбора</p>
+                    <div x-show="uploading" class="space-y-2">
+                        <div class="inline-block w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+                        <p class="text-blue-600 font-medium">Загрузка и обработка файлов... Пожалуйста, не закрывайте страницу.</p>
+                    </div>
+                </div>
+
+                <!-- Отчет о загрузке -->
+                <div x-show="uploadReport" x-cloak class="space-y-4">
+                    <!-- Отклоненные файлы -->
+                    <div x-show="uploadReport?.rejected?.length > 0" class="bg-red-50 border border-red-200 rounded-xl p-5">
+                        <h3 class="font-bold text-red-800 mb-2">❌ Отклонено (не загружено): <span x-text="uploadReport.rejected.length"></span></h3>
+                        <ul class="text-sm text-red-700 space-y-1 max-h-48 overflow-y-auto list-disc pl-5">
+                            <template x-for="item in uploadReport.rejected">
+                                <li x-text="item"></li>
+                            </template>
+                        </ul>
+                    </div>
+
+                    <!-- Устаревшие по дате -->
+                    <div x-show="uploadReport?.outdated?.length > 0" class="bg-amber-50 border border-amber-200 rounded-xl p-5">
+                        <h3 class="font-bold text-amber-800 mb-2">⚠️ Пропущено (в базе есть более свежая версия): <span x-text="uploadReport.outdated.length"></span></h3>
+                        <ul class="text-sm text-amber-700 space-y-1 max-h-48 overflow-y-auto list-disc pl-5">
+                            <template x-for="item in uploadReport.outdated">
+                                <li x-text="item"></li>
+                            </template>
+                        </ul>
+                    </div>
+
+                    <!-- Успешно загруженные -->
+                    <div x-show="uploadReport?.uploaded?.length > 0" class="bg-emerald-50 border border-emerald-200 rounded-xl p-5">
+                        <h3 class="font-bold text-emerald-800 mb-2">✅ Успешно загружено / обновлено: <span x-text="uploadReport.uploaded.length"></span></h3>
+                        <ul class="text-sm text-emerald-700 space-y-1 max-h-48 overflow-y-auto list-disc pl-5">
+                            <template x-for="item in uploadReport.uploaded">
+                                <li x-text="item"></li>
+                            </template>
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Редактор словаря категорий -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <h2 class="text-lg font-bold text-slate-900 mb-1">Словарь расшифровки префиксов</h2>
+                    <p class="text-xs text-slate-500 mb-4">Укажите код (например, <code class="bg-slate-100 px-1 rounded">SV</code> или <code class="bg-slate-100 px-1 rounded">SV-FD</code>) и его название на сайте. Чтобы удалить перевод, оставьте название пустым.</p>
+                    
+                    <div class="flex gap-3 mb-6">
+                        <input type="text" x-model="dictPrefix" placeholder="Код (напр. SV-FD)" class="border border-slate-300 rounded-lg px-3 py-2 text-sm uppercase w-48">
+                        <input type="text" x-model="dictTitle" placeholder="Название категории (напр. Клапаны прямого действия)" class="border border-slate-300 rounded-lg px-3 py-2 text-sm flex-1">
+                        <button @click="saveDictionary()" class="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700">Сохранить</button>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        <template x-for="(title, prefix) in dictionary" :key="prefix">
+                            <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded border border-slate-200 text-sm">
+                                <div>
+                                    <span class="font-mono font-bold text-blue-700" x-text="prefix"></span>
+                                    <span class="text-slate-400 mx-1">→</span>
+                                    <span class="text-slate-700" x-text="title"></span>
+                                </div>
+                                <button @click="dictPrefix = prefix; dictTitle = title" class="text-xs text-slate-500 hover:text-blue-600">Изменить</button>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- ==================== ОСНОВНОЙ КАТАЛОГ (/) ==================== -->
+    <template x-if="!isUploadPage">
+        <div class="min-h-screen flex flex-col">
+            <!-- Верхняя панель -->
+            <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+                <div class="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
+                    <div class="flex items-center gap-3">
+                        <span class="font-bold text-xl tracking-tight text-slate-900 cursor-pointer" @click="resetFilters()">Графические материалы
+                        </span>
+                        <span class="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium" x-text="'Товаров: ' + totalProducts"></span>
+                    </div>
+
+                    <!-- Поиск + кнопка по списку -->
+                    <div class="flex-1 max-w-2xl flex items-center gap-2">
+                        <div class="relative flex-1">
+                            <input 
+                                type="text" 
+                                x-model="searchQuery" 
+                                @input.debounce.250ms="page = 1; fetchProducts()"
+                                placeholder="Быстрый поиск по артикулу (например, 22NO или QBY3)..." 
+                                class="w-full bg-slate-100 border border-transparent focus:bg-white focus:border-blue-500 rounded-lg pl-4 pr-9 py-2 text-sm outline-none transition"
+                            >
+                            <button x-show="searchQuery" @click="searchQuery = ''; page = 1; fetchProducts()" class="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 text-xs">✕</button>
+                        </div>
+
+                        <button 
+                            @click="listModalOpen = true" 
+                            :class="activeSkuList.trim() ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'"
+                            class="px-3.5 py-2 text-sm font-medium rounded-lg border flex items-center gap-2 shrink-0"
+                        >
+                            <span>📋 По списку</span>
+                            <span x-show="activeSkuList.trim()" class="text-xs bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded-full">фильтр</span>
+                        </button>
+                    </div>
+
+                    <!-- Действия -->
+                    <div class="flex items-center gap-3">
+                        <!-- <button 
+                            @click="syncSheets()" 
+                            :disabled="syncing"
+                            class="px-3.5 py-2 text-sm font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-2 disabled:opacity-50"
+                        >
+                            <span :class="syncing ? 'animate-spin' : ''">🔄</span>
+                            <span x-text="syncing ? 'Сверка...' : 'Google Таблица'"></span>
+                        </button> -->
+
+                        <button 
+                            @click="cartOpen = true" 
+                            class="px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-2 shadow-sm"
+                        >
+                            <span>🛒 Корзина</span>
+                            <span class="bg-blue-800 text-xs px-2 py-0.5 rounded-full" x-text="cart.length"></span>
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Контент: Сайдбар категорий + Сетка товаров -->
+            <div class="max-w-7xl mx-auto w-full px-4 py-6 flex-1 flex flex-col md:flex-row gap-6">
+                
+                <!-- Левое меню категорий -->
+                <aside class="w-full md:w-72 shrink-0 space-y-4">
+                    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                        <label class="flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none">
+                            <input type="checkbox" x-model="incompleteOnly" @change="page = 1; fetchProducts()" class="rounded text-blue-600">
+                            <span>Только неполные (нет JPG/PNG)</span>
+                        </label>
+                    </div>
+
+                    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                        <div class="flex items-center justify-between mb-3">
+                            <h2 class="font-bold text-sm uppercase tracking-wider text-slate-400">Категории</h2>
+                            <button x-show="selectedCat1" @click="selectCategory('', '', '')" class="text-xs text-blue-600 hover:underline">Сбросить</button>
+                        </div>
+
+                        <div class="space-y-1 text-sm">
+                            <button 
+                                @click="selectCategory('', '', '')"
+                                :class="!selectedCat1 ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'"
+                                class="w-full text-left px-3 py-2 rounded-lg flex justify-between items-center"
+                            >
+                                <span>Все товары</span>
+                            </button>
+
+                            <template x-for="(c1, key1) in categoryTree" :key="key1">
+                                <div>
+                                    <button 
+                                        @click="selectCategory(key1, '', '')"
+                                        :class="selectedCat1 === key1 && !selectedCat2 ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'"
+                                        class="w-full text-left px-3 py-2 rounded-lg flex justify-between items-center"
+                                    >
+                                        <span class="truncate pr-2" x-text="c1.title"></span>
+                                        <span class="text-xs text-slate-400" x-text="c1.count"></span>
+                                    </button>
+
+                                    <!-- Уровень 2 -->
+                                    <div x-show="selectedCat1 === key1" class="pl-3 mt-1 space-y-1 border-l-2 border-slate-100 ml-3">
+                                        <template x-for="(c2, key2) in c1.children" :key="key2">
+                                            <div>
+                                                <button 
+                                                    @click="selectCategory(key1, key2, '')"
+                                                    :class="selectedCat2 === key2 && !selectedCat3 ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-600 hover:bg-slate-50'"
+                                                    class="w-full text-left px-2.5 py-1.5 rounded-md flex justify-between items-center text-xs"
+                                                >
+                                                    <span class="truncate pr-2" x-text="c2.title"></span>
+                                                    <span class="text-slate-400" x-text="c2.count"></span>
+                                                </button>
+
+                                                <!-- Уровень 3 -->
+                                                <div x-show="selectedCat2 === key2" class="pl-2.5 mt-1 space-y-1 border-l border-slate-200 ml-2">
+                                                    <template x-for="(c3, key3) in c2.children" :key="key3">
+                                                        <button 
+                                                            @click="selectCategory(key1, key2, key3)"
+                                                            :class="selectedCat3 === key3 ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-500 hover:bg-slate-50'"
+                                                            class="w-full text-left px-2 py-1 rounded flex justify-between items-center text-xs"
+                                                        >
+                                                            <span class="truncate pr-2" x-text="c3.title"></span>
+                                                            <span class="text-slate-400" x-text="c3.count"></span>
+                                                        </button>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </aside>
+
+                <!-- Правая часть: Сетка карточек -->
+                <main class="flex-1">
+                    <div x-show="loading" class="text-center py-20 text-slate-400">Загрузка каталога...</div>
+
+                    <div x-show="!loading && products.length === 0" class="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500">
+                        Ничего не найдено. Попробуйте изменить запрос или сбросить фильтры.
+                    </div>
+
+                    <div x-show="!loading && products.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                        <template x-for="prod in products" :key="prod.id">
+                            <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col">
+                                <!-- Превью -->
+                                <div @click="openModal(prod)" class="aspect-square bg-white relative cursor-pointer group overflow-hidden flex items-center justify-center border-b border-slate-200">
+                                    <img 
+                                        x-show="prod.angles.length > 0 && prod.angles[0].thumb_path" 
+                                        :src="'/storage/thumbs/' + prod.angles[0].thumb_path" 
+                                        class="w-full h-full object-contain p-3 group-hover:scale-105 transition-transform"
+                                        loading="lazy"
+                                    >
+                                    <!-- Бейджи ракурсов и наличия в Google Таблице -->
+                                    <div class="absolute top-2 left-2 flex gap-1">
+                                        <span class="bg-slate-900/75 text-white text-[11px] px-2 py-0.5 rounded font-medium" x-text="prod.angles.length + ' фото'"></span>
+                                        <!-- <span x-show="prod.in_google_sheet" title="Есть в Google Таблице" class="bg-emerald-600/90 text-white text-[11px] px-1.5 py-0.5 rounded">✓ Табл.</span> -->
+                                    </div>
+                                    <!-- Индикатор неполного комплекта -->
+                                    <div x-show="isProductIncomplete(prod)" class="absolute bottom-2 left-2">
+                                        <span class="bg-amber-100 text-amber-800 border border-amber-300 text-[10px] px-2 py-0.5 rounded font-semibold">Неполный комплект</span>
+                                    </div>
+                                </div>
+
+                                <!-- Инфо и кнопка в корзину -->
+                                <div class="p-3.5 flex-1 flex flex-col justify-between">
+                                    <div>
+                                        <div class="text-[11px] text-slate-400 mb-0.5" x-text="dictionary[prod.cat_level2] || prod.cat_level2 || prod.cat_level1"></div>
+                                        <h3 @click="openModal(prod)" class="font-bold text-sm text-slate-900 cursor-pointer hover:text-blue-600 break-all" x-text="prod.sku"></h3>
+                                    </div>
+
+                                    <div class="mt-3 pt-3 border-t border-slate-100 flex items-center gap-2">
+                                        <button 
+                                            @click="toggleSeriesInCart(prod)"
+                                            :class="isSeriesInCart(prod) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border-slate-200'"
+                                            class="flex-1 py-1.5 px-2.5 rounded-lg border text-xs font-semibold transition truncate"
+                                            x-text="isSeriesInCart(prod) ? '✓ В корзине' : '+ В корзину'"
+                                        ></button>
+                                        <button 
+                                            @click="confirmDeleteSeries(prod)"
+                                            title="Удалить всю серию"
+                                            class="py-1.5 px-2.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition shrink-0"
+                                        >🗑</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+
+                    <!-- Пагинация -->
+                    <div x-show="totalProducts > limit" class="mt-8 flex items-center justify-center gap-3">
+                        <button @click="page--; fetchProducts(); window.scrollTo(0,0)" :disabled="page <= 1" class="px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm disabled:opacity-40">← Назад</button>
+                        <span class="text-sm text-slate-600" x-text="'Страница ' + page + ' из ' + Math.ceil(totalProducts / limit)"></span>
+                        <button @click="page++; fetchProducts(); window.scrollTo(0,0)" :disabled="page >= Math.ceil(totalProducts / limit)" class="px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm disabled:opacity-40">Вперед →</button>
+                    </div>
+                </main>
+            </div>
+        </div>
+    </template>
+
+    <!-- ==================== МОДАЛЬНОЕ ОКНО ТОВАРА (ПРОСМОТР РАКУРСОВ) ==================== -->
+    <div x-show="activeProduct" x-cloak class="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4" @click.self="activeProduct = null">
+        <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl" x-if="activeProduct">
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                    <h2 class="text-lg font-bold text-slate-900" x-text="activeProduct.sku"></h2>
+                    <p class="text-xs text-slate-500" x-text="(dictionary[activeProduct.cat_level1] || activeProduct.cat_level1) + ' / ' + (dictionary[activeProduct.cat_level2] || activeProduct.cat_level2)"></p>
+                </div>
+                <button @click="activeProduct = null" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">✕</button>
+            </div>
+
+            <div class="p-6 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-6">
+                <template x-for="angle in activeProduct.angles" :key="angle.id">
+                    <div class="border border-slate-200 rounded-xl p-4 flex flex-col justify-between bg-slate-50/50">
+                        <div class="aspect-square bg-white rounded-lg border border-slate-100 flex items-center justify-center overflow-hidden mb-3">
+                            <img :src="angle.jpg_path ? '/storage/originals/' + angle.jpg_path : '/storage/originals/' + angle.png_path" class="max-h-full max-w-full object-contain p-2">
+                        </div>
+
+                        <div>
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="font-bold text-sm text-slate-800" x-text="'Ракурс #' + angle.angle_num"></span>
+                                <div class="flex gap-1 text-[11px] font-semibold">
+                                    <span :class="angle.jpg_path ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-600 line-through'" class="px-2 py-0.5 rounded">JPG</span>
+                                    <span :class="angle.png_path ? 'bg-purple-100 text-purple-700' : 'bg-red-100 text-red-600 line-through'" class="px-2 py-0.5 rounded">PNG</span>
+                                </div>
+                            </div>
+
+                            <!-- Прямое скачивание и добавление в корзину -->
+                            <div class="flex flex-wrap gap-2 mt-3">
+                                <a x-show="angle.jpg_path" :href="'/storage/originals/' + angle.jpg_path" download class="flex-1 text-center py-1.5 bg-white border border-slate-300 hover:bg-slate-50 rounded text-xs font-medium">Скачать JPG</a>
+                                <a x-show="angle.png_path" :href="'/storage/originals/' + angle.png_path" download class="flex-1 text-center py-1.5 bg-white border border-slate-300 hover:bg-slate-50 rounded text-xs font-medium">Скачать PNG</a>
+                                <button 
+                                    @click="toggleAngleInCart(activeProduct, angle)"
+                                    :class="isAngleInCart(angle.id) ? 'bg-emerald-600 text-white' : 'bg-blue-600 text-white hover:bg-blue-700'"
+                                    class="w-full py-1.5 rounded text-xs font-semibold mt-1"
+                                    x-text="isAngleInCart(angle.id) ? '✓ В корзине (убрать)' : '+ Добавить ракурс в корзину'"
+                                ></button>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== ВЫЕЗЖАЮЩАЯ КОРЗИНА И ЭКСПОРТ ==================== -->
+    <div x-show="cartOpen" x-cloak class="fixed inset-0 z-50 bg-slate-900/50 flex justify-end" @click.self="cartOpen = false">
+        <div class="bg-white w-full max-w-md h-full flex flex-col shadow-2xl">
+            <div class="p-5 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="font-bold text-lg">Корзина экспорта (<span x-text="cart.length"></span>)</h2>
+                <button @click="cartOpen = false" class="text-slate-400 hover:text-slate-700 text-xl">✕</button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-5 space-y-2">
+                <div x-show="cart.length === 0" class="text-center text-slate-400 py-12 text-sm">
+                    Корзина пуста. Добавьте отдельные ракурсы или целые серии из каталога.
+                </div>
+
+                <template x-for="item in cart" :key="item.angle_id">
+                    <div class="flex items-center justify-between bg-slate-50 p-2.5 rounded-lg border border-slate-200 text-xs">
+                        <div>
+                            <div class="font-bold text-slate-800" x-text="item.sku"></div>
+                            <div class="text-slate-500" x-text="'Ракурс #' + item.angle_num + ' (' + (item.has_jpg ? 'JPG ' : '') + (item.has_png ? 'PNG' : '') + ')'"></div>
+                        </div>
+                        <button @click="removeFromCart(item.angle_id)" class="text-red-500 hover:text-red-700 px-2 py-1">Удалить</button>
+                    </div>
+                </template>
+            </div>
+
+            <!-- Настройки скачивания -->
+            <div x-show="cart.length > 0" class="p-5 border-t border-slate-200 bg-slate-50 space-y-4">
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Какие форматы скачать?</label>
+                    <div class="grid grid-cols-3 gap-2 text-xs font-medium">
+                        <button @click="exportFormat = 'jpg'" :class="exportFormat === 'jpg' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300'" class="py-2 border rounded-lg">Только JPG</button>
+                        <button @click="exportFormat = 'png'" :class="exportFormat === 'png' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300'" class="py-2 border rounded-lg">Только PNG</button>
+                        <button @click="exportFormat = 'both'" :class="exportFormat === 'both' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300'" class="py-2 border rounded-lg">JPG + PNG</button>
+                    </div>
+                </div>
+
+                <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input type="checkbox" x-model="groupBySku" class="rounded text-blue-600">
+                    <span>Разложить внутри архива по папкам артикулов</span>
+                </label>
+
+                <div class="flex gap-2">
+                    <button @click="clearCart()" class="px-4 py-2.5 border border-slate-300 bg-white text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-100">Очистить</button>
+                    <button @click="downloadCart()" :disabled="exporting" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-bold shadow-sm disabled:opacity-50">
+                        <span x-text="exporting ? 'Формирование ZIP...' : '⬇ Скачать ZIP-архив'"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function catalogApp() {
+            return {
+                authChecked: false,
+                currentUser: null,
+                loginUsername: '',
+                loginPassword: '',
+                loginError: '',
+                loggingIn: false,
+
+                isUploadPage: window.location.pathname === '/upload-items',
+                products: [],
+                totalProducts: 0,
+                page: 1,
+                limit: 48,
+                searchQuery: '',
+                selectedCat1: '',
+                selectedCat2: '',
+                selectedCat3: '',
+                incompleteOnly: false,
+                categoryTree: {},
+                dictionary: {},
+                loading: false,
+                activeProduct: null,
+
+                // Корзина
+                cart: JSON.parse(localStorage.getItem('media_cart') || '[]'),
+                cartOpen: false,
+                exportFormat: 'both',
+                groupBySku: true,
+                exporting: false,
+
+                // Синхронизация и загрузка
+                syncing: false,
+                dragOver: false,
+                uploading: false,
+                uploadReport: null,
+                dictPrefix: '',
+                dictTitle: '',
+
+                // Удаление серии
+                productToDelete: null,
+                deleting: false,
+
+                // Поиск по списку
+                listModalOpen: false,
+                skuListText: '',
+                activeSkuList: '',
+
+                async init() {
+                    await this.checkAuth();
+                    if (this.currentUser) {
+                        await Promise.all([this.fetchCategories(), this.fetchProducts()]);
+                    }
+                },
+                async checkAuth() {
+                    try {
+                        const res = await fetch('/api/me');
+                        if (res.ok) {
+                            const data = await res.json();
+                            this.currentUser = data.username;
+                        } else {
+                            this.currentUser = null;
+                        }
+                    } catch {
+                        this.currentUser = null;
+                    } finally {
+                        this.authChecked = true;
+                    }
+                },
+
+                async submitLogin() {
+                    this.loginError = '';
+                    this.loggingIn = true;
+                    try {
+                        const res = await fetch('/api/login', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                username: this.loginUsername,
+                                password: this.loginPassword
+                            })
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                            throw new Error(data.detail || 'Ошибка входа');
+                        }
+                        this.currentUser = data.username;
+                        this.loginPassword = '';
+                        await Promise.all([this.fetchCategories(), this.fetchProducts()]);
+                    } catch (e) {
+                        this.loginError = e.message;
+                    } finally {
+                        this.loggingIn = false;
+                    }
+                },
+
+                async logout() {
+                    await fetch('/api/logout', { method: 'POST' });
+                    this.currentUser = null;
+                },
+
+                async fetchCategories() {
+                    const res = await fetch('/api/categories');
+                    const data = await res.json();
+                    this.categoryTree = data.tree;
+                    this.dictionary = data.dictionary;
+                },
+
+                async fetchProducts() {
+                    this.loading = true;
+                    const params = new URLSearchParams({
+                        q: this.searchQuery,
+                        skus: this.activeSkuList,
+                        cat1: this.selectedCat1,
+                        cat2: this.selectedCat2,
+                        cat3: this.selectedCat3,
+                        incomplete_only: this.incompleteOnly,
+                        page: this.page,
+                        limit: this.limit
+                    });
+                    const res = await fetch('/api/products?' + params.toString());
+                    const data = await res.json();
+                    this.products = data.items;
+                    this.totalProducts = data.total;
+                    this.loading = false;
+                },
+
+                selectCategory(c1, c2, c3) {
+                    this.selectedCat1 = c1;
+                    this.selectedCat2 = c2;
+                    this.selectedCat3 = c3;
+                    this.page = 1;
+                    this.fetchProducts();
+                },
+
+                resetFilters() {
+                    this.searchQuery = '';
+                    this.incompleteOnly = false;
+                    this.selectCategory('', '', '');
+                    this.activeSkuList = ''
+                },
+                
+                applySkuList() {
+                    this.activeSkuList = this.skuListText;
+                    this.searchQuery = '';
+                    this.page = 1;
+                    this.listModalOpen = false;
+                    this.fetchProducts();
+                },
+
+                clearSkuList() {
+                    this.skuListText = '';
+                    this.activeSkuList = '';
+                    this.page = 1;
+                    this.listModalOpen = false;
+                    this.fetchProducts();
+                },
+
+                isProductIncomplete(prod) {
+                    return prod.angles.some(a => !a.jpg_path || !a.png_path);
+                },
+
+                openModal(prod) {
+                    this.activeProduct = prod;
+                },
+
+                confirmDeleteSeries(prod) {
+                    this.productToDelete = prod;
+                },
+
+                async deleteSeries() {
+                    if (!this.productToDelete) return;
+                    this.deleting = true;
+                    const target = this.productToDelete;
+                    try {
+                        const res = await fetch(`/api/products/${target.id}`, {
+                            method: 'DELETE'
+                        });
+                        if (!res.ok) {
+                            const err = await res.json().catch(() => ({}));
+                            throw new Error(err.detail || 'Ошибка удаления');
+                        }
+
+                        // Убираем ракурсы удаленной серии из корзины, если они там были
+                        const removedAngleIds = new Set(target.angles.map(a => a.id));
+                        this.cart = this.cart.filter(item => !removedAngleIds.has(item.angle_id));
+                        this.saveCart();
+
+                        if (this.activeProduct && this.activeProduct.id === target.id) {
+                            this.activeProduct = null;
+                        }
+
+                        this.productToDelete = null;
+                        await Promise.all([this.fetchProducts(), this.fetchCategories()]);
+                    } catch (e) {
+                        alert('Не удалось удалить серию: ' + e.message);
+                    } finally {
+                        this.deleting = false;
+                    }
+                },
+
+                // Логика корзины
+                saveCart() {
+                    localStorage.setItem('media_cart', JSON.stringify(this.cart));
+                },
+                isAngleInCart(angleId) {
+                    return this.cart.some(i => i.angle_id === angleId);
+                },
+                isSeriesInCart(prod) {
+                    return prod.angles.length > 0 && prod.angles.every(a => this.isAngleInCart(a.id));
+                },
+                toggleAngleInCart(prod, angle) {
+                    if (this.isAngleInCart(angle.id)) {
+                        this.cart = this.cart.filter(i => i.angle_id !== angle.id);
+                    } else {
+                        this.cart.push({
+                            angle_id: angle.id,
+                            sku: prod.sku,
+                            angle_num: angle.angle_num,
+                            has_jpg: !!angle.jpg_path,
+                            has_png: !!angle.png_path
+                        });
+                    }
+                    this.saveCart();
+                },
+                toggleSeriesInCart(prod) {
+                    if (this.isSeriesInCart(prod)) {
+                        const ids = new Set(prod.angles.map(a => a.id));
+                        this.cart = this.cart.filter(i => !ids.has(i.angle_id));
+                    } else {
+                        prod.angles.forEach(a => {
+                            if (!this.isAngleInCart(a.id)) {
+                                this.cart.push({
+                                    angle_id: a.id,
+                                    sku: prod.sku,
+                                    angle_num: a.angle_num,
+                                    has_jpg: !!a.jpg_path,
+                                    has_png: !!a.png_path
+                                });
+                            }
+                        });
+                    }
+                    this.saveCart();
+                },
+                removeFromCart(angleId) {
+                    this.cart = this.cart.filter(i => i.angle_id !== angleId);
+                    this.saveCart();
+                },
+                clearCart() {
+                    this.cart = [];
+                    this.saveCart();
+                },
+
+                async downloadCart() {
+                    this.exporting = true;
+                    try {
+                        const res = await fetch('/api/export', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                angle_ids: this.cart.map(i => i.angle_id),
+                                format_choice: this.exportFormat,
+                                group_by_sku: this.groupBySku
+                            })
+                        });
+                        if (!res.ok) throw new Error('Ошибка экспорта');
+                        const blob = await res.blob();
+                        const url = window.URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `catalog_${this.exportFormat}_${new Date().toISOString().slice(0,10)}.zip`;
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                    } catch (e) {
+                        alert('Не удалось скачать архив: ' + e.message);
+                    } finally {
+                        this.exporting = false;
+                    }
+                },
+
+                // Синхронизация Google Sheets
+                async syncSheets() {
+                    this.syncing = true;
+                    try {
+                        const res = await fetch('/api/sync-sheets', { method: 'POST' });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.detail || 'Ошибка синхронизации');
+                        alert(`Синхронизация завершена!\nОбновлено статусов «Сделано»: ${data.updated_rows}\nДобавлено новых артикулов в таблицу: ${data.added_rows}`);
+                        await this.fetchProducts();
+                    } catch (e) {
+                        alert('Ошибка: ' + e.message);
+                    } finally {
+                        this.syncing = false;
+                    }
+                },
+
+                // Загрузка файлов (/upload-items)
+                handleDrop(e) {
+                    this.dragOver = false;
+                    if (e.dataTransfer.files.length) {
+                        this.uploadFiles(e.dataTransfer.files);
+                    }
+                },
+                handleFileSelect(e) {
+                    if (e.target.files.length) {
+                        this.uploadFiles(e.target.files);
+                    }
+                },
+                async uploadFiles(fileList) {
+                    this.uploading = true;
+                    this.uploadReport = null;
+                    const formData = new FormData();
+                    const mtimes = [];
+
+                    for (let i = 0; i < fileList.length; i++) {
+                        formData.append('files', fileList[i]);
+                        mtimes.push(fileList[i].lastModified);
+                    }
+                    formData.append('mtimes', JSON.stringify(mtimes));
+
+                    try {
+                        const res = await fetch('/api/upload', {
+                            method: 'POST',
+                            body: formData
+                        });
+                        this.uploadReport = await res.json();
+                        await this.fetchCategories();
+                    } catch (e) {
+                        alert('Ошибка загрузки: ' + e.message);
+                    } finally {
+                        this.uploading = false;
+                    }
+                },
+
+                async saveDictionary() {
+                    if (!this.dictPrefix.trim()) return;
+                    await fetch('/api/dictionary', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ prefix: this.dictPrefix, title: this.dictTitle })
+                    });
+                    this.dictPrefix = '';
+                    this.dictTitle = '';
+                    await this.fetchCategories();
+                }
+            }
+        }
+    </script>
+    <!-- ==================== МОДАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ УДАЛЕНИЯ ==================== -->
+    <div x-show="productToDelete" x-cloak class="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4" @click.self="productToDelete = null">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4" x-if="productToDelete">
+            <h3 class="text-lg font-bold text-slate-900">Удалить всю серию фото?</h3>
+            <p class="text-sm text-slate-600">
+                Будет удалена карточка <span class="font-mono font-bold text-slate-900" x-text="productToDelete.sku"></span>, все её ракурсы (<span x-text="productToDelete.angles.length"></span>) и файлы JPG/PNG с диска. Это действие нельзя отменить.
+            </p>
+            <div class="flex justify-end gap-2 pt-2">
+                <button 
+                    @click="productToDelete = null" 
+                    :disabled="deleting"
+                    class="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700"
+                >Отмена</button>
+                <button 
+                    @click="deleteSeries()" 
+                    :disabled="deleting"
+                    class="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold disabled:opacity-50"
+                    x-text="deleting ? 'Удаление...' : 'Да, удалить'"
+                ></button>
+            </div>
+        </div>
+    </div>
+    <!-- ==================== МОДАЛЬНОЕ ОКНО ПОИСКА ПО СПИСКУ ==================== -->
+    <div x-show="listModalOpen" x-cloak class="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4" @click.self="listModalOpen = false">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold text-slate-900">Выборка по списку артикулов</h3>
+                <button @click="listModalOpen = false" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">✕</button>
+            </div>
+            <p class="text-xs text-slate-500">Вставьте артикулы по одному на строку (можно скопировать прямо из таблицы или сообщения):</p>
+            <textarea 
+                x-model="skuListText" 
+                rows="8" 
+                placeholder="SV-D-EE-52-08-AC110&#10;SA-FU40-15&#10;SA-FU20-08"
+                class="w-full border border-slate-300 rounded-xl p-3 text-sm font-mono focus:border-blue-500 outline-none"
+            ></textarea>
+            <div class="flex justify-between items-center pt-2">
+                <button 
+                    @click="clearSkuList()" 
+                    class="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600"
+                >Сбросить список</button>
+                <div class="flex gap-2">
+                    <button 
+                        @click="listModalOpen = false" 
+                        class="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700"
+                    >Отмена</button>
+                    <button 
+                        @click="applySkuList()" 
+                        class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
+                    >Показать товары</button>
+                </div>
+            </div>
+        </div>
+    </div>
+        <div x-show="authChecked && !currentUser" x-cloak class="fixed inset-0 z-50 bg-slate-900/80 flex items-center justify-center p-4">
+        <form @submit.prevent="submitLogin()" class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <h2 class="text-lg font-bold text-slate-900">Вход в каталог</h2>
+            <div class="space-y-3">
+                <input type="text" x-model="loginUsername" placeholder="Логин" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500">
+                <input type="password" x-model="loginPassword" placeholder="Пароль" required class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:border-blue-500">
+            </div>
+            <p x-show="loginError" x-text="loginError" class="text-xs text-red-600 font-medium"></p>
+            <button type="submit" :disabled="loggingIn" class="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50" x-text="loggingIn ? 'Входим...' : 'Войти'"></button>
+        </form>
+    </div>
+</body>
+</html>
