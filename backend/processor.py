@@ -1,25 +1,28 @@
+import io
 import os
 import re
+import tempfile
 import time
 from datetime import datetime
 from PIL import Image
 from database import get_db
 from config import ORIGINALS_DIR, THUMBS_DIR, ALLOWED_ROOT_PREFIXES
 
+
 def parse_filename(filename: str):
-    """
-    Разбирает имя файла на (sku, sku_norm, angle_num, ext, categories_tuple).
-    Возвращает None, если невозможно определить категорию.
-    """
-    base, ext = os.path.splitext(filename)
+    clean_name = os.path.basename(filename)
+    base, ext = os.path.splitext(clean_name)
     ext = ext.lower().lstrip('.')
     if ext not in ('jpg', 'jpeg', 'png'):
         return None
     if ext == 'jpeg':
         ext = 'jpg'
 
-    # Выделяем номер ракурса ТОЛЬКО после нижнего подчеркивания (_1, _(1)) или пробела перед скобкой (1)
-    match = re.match(r'^(?P<sku>.+?)(?:_\s*\(?(?P<angle>\d+)\)?|\s+\((?P<angle_paren>\d+)\))$', base.strip())
+    # Номер ракурса ТОЛЬКО после нижнего подчеркивания (_1, _(1)) или пробела перед скобкой (1)
+    match = re.match(
+        r'^(?P<sku>.+?)(?:_\s*\(?(?P<angle>\d+)\)?|\s+\((?P<angle_paren>\d+)\))$',
+        base.strip(),
+    )
     if match:
         sku = match.group('sku').strip()
         angle_num = int(match.group('angle') or match.group('angle_paren'))
@@ -28,11 +31,7 @@ def parse_filename(filename: str):
         angle_num = 0  # Файл без суффикса получает индекс 0 и идет первым
 
     sku_norm = re.sub(r'\s+', ' ', sku).upper()
-
-    # Разбиваем артикул по дефису или пробелу для определения категорий
     parts = [p for p in re.split(r'[-\s]+', sku_norm) if p]
-    
-    # Если меньше 2 частей (нет ни дефиса, ни пробела) — отклоняем
     if len(parts) < 2:
         return None
 
@@ -50,106 +49,164 @@ def parse_filename(filename: str):
         "ext": ext,
         "cat1": cat1,
         "cat2": cat2,
-        "cat3": cat3
+        "cat3": cat3,
     }
 
-def make_thumbnail(source_path: str, thumb_rel_path: str):
-    full_thumb_path = os.path.join(THUMBS_DIR, thumb_rel_path)
-    os.makedirs(os.path.dirname(full_thumb_path), exist_ok=True)
-    with Image.open(source_path) as img:
-        if img.mode in ("RGBA", "P"):
-            bg = Image.new("RGB", img.size, (248, 250, 252))
-            bg.paste(img, mask=img.split()[3] if img.mode == "RGBA" else None)
+
+def _validate_image_bytes(file_bytes: bytes) -> None:
+    with Image.open(io.BytesIO(file_bytes)) as img:
+        img.verify()
+
+
+def make_thumbnail_to_path(file_bytes: bytes, dest_path: str) -> None:
+    with Image.open(io.BytesIO(file_bytes)) as img:
+        if img.mode in ("RGBA", "LA", "P"):
+            rgba = img.convert("RGBA")
+            bg = Image.new("RGB", rgba.size, (248, 250, 252))
+            bg.paste(rgba, mask=rgba.split()[3])
             img = bg
         else:
             img = img.convert("RGB")
         img.thumbnail((420, 420))
-        img.save(full_thumb_path, "JPEG", quality=82)
+        img.save(dest_path, "JPEG", quality=82)
+
+
+def _safe_remove(path: str | None) -> None:
+    if path and os.path.exists(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
 
 def process_single_file(filename: str, file_bytes: bytes, mtime: float, report: dict):
-    """
-    Обрабатывает один файл, проверяет актуальность даты и сохраняет в БД.
-    """
-    parsed = parse_filename(filename)
+    display_name = os.path.basename(filename)
+    parsed = parse_filename(display_name)
     if not parsed:
-        report["rejected"].append(f"{filename} (не удалось определить категорию или формат)")
+        report["rejected"].append(f"{display_name} (не удалось определить категорию или формат)")
         return
 
     conn = get_db()
-    cur = conn.cursor()
+    tmp_orig_path = None
+    tmp_thumb_path = None
+    try:
+        cur = conn.cursor()
 
-    # 1. Находим или создаем карточку товара
-    cur.execute("SELECT id FROM products WHERE sku_normalized = ?", (parsed["sku_norm"],))
-    row = cur.fetchone()
-    if row:
-        product_id = row["id"]
-    else:
-        cur.execute("""
-            INSERT INTO products (sku, sku_normalized, cat_level1, cat_level2, cat_level3, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, (parsed["sku"], parsed["sku_norm"], parsed["cat1"], parsed["cat2"], parsed["cat3"], time.time()))
-        product_id = cur.lastrowid
+        cur.execute("SELECT id FROM products WHERE sku_normalized = ?", (parsed["sku_norm"],))
+        product_row = cur.fetchone()
+        product_id = product_row["id"] if product_row else None
 
-    # 2. Проверяем существующий ракурс
-    cur.execute("""
-        SELECT id, jpg_path, jpg_mtime, png_path, png_mtime, thumb_path 
-        FROM media_angles WHERE product_id = ? AND angle_num = ?
-    """, (product_id, parsed["angle_num"]))
-    angle_row = cur.fetchone()
+        angle_row = None
+        if product_id is not None:
+            cur.execute("""
+                SELECT id, jpg_path, jpg_mtime, png_path, png_mtime, thumb_path
+                FROM media_angles WHERE product_id = ? AND angle_num = ?
+            """, (product_id, parsed["angle_num"]))
+            angle_row = cur.fetchone()
 
-    ext = parsed["ext"]
-    existing_mtime = angle_row[f"{ext}_mtime"] if angle_row else 0
+        ext = parsed["ext"]
+        existing_mtime = angle_row[f"{ext}_mtime"] if angle_row else 0
 
-    if existing_mtime > 0 and mtime <= (existing_mtime + 2):
-        old_dt = datetime.fromtimestamp(existing_mtime).strftime("%d.%m.%Y %H:%M")
-        new_dt = datetime.fromtimestamp(mtime).strftime("%d.%m.%Y %H:%M")
-        report["outdated"].append(f"{filename} (загружаемый от {new_dt} не новее текущего от {old_dt})")
-        conn.close()
-        return
-
-    # 3. Сохраняем файл на диск (если ракурс 0 — без цифры в конце, иначе с _1, _2)
-    safe_sku = re.sub(r'[^\w\-. ]', '_', parsed["sku"])
-    suffix_str = "" if parsed["angle_num"] == 0 else f"_{parsed['angle_num']}"
-    
-    rel_file_path = os.path.join(parsed["cat1"], f"{safe_sku}{suffix_str}.{ext}")
-    full_file_path = os.path.join(ORIGINALS_DIR, rel_file_path)
-    os.makedirs(os.path.dirname(full_file_path), exist_ok=True)
-
-    with open(full_file_path, "wb") as f:
-        f.write(file_bytes)
-    os.utime(full_file_path, (mtime, mtime))
-
-    # 4. Генерируем миниатюру с тем же суффиксом
-    thumb_rel_path = os.path.join(parsed["cat1"], f"{safe_sku}{suffix_str}.jpg")
-    need_thumb = False
-    if ext == "jpg":
-        need_thumb = True
-    elif not angle_row or not angle_row["jpg_path"]:
-        need_thumb = True
-
-    if need_thumb:
-        try:
-            make_thumbnail(full_file_path, thumb_rel_path)
-        except Exception as e:
-            report["rejected"].append(f"{filename} (ошибка чтения картинки: {e})")
-            conn.close()
+        if existing_mtime > 0 and mtime <= (existing_mtime + 2):
+            old_dt = datetime.fromtimestamp(existing_mtime).strftime("%d.%m.%Y %H:%M")
+            new_dt = datetime.fromtimestamp(mtime).strftime("%d.%m.%Y %H:%M")
+            report["outdated"].append(
+                f"{display_name} (загружаемый от {new_dt} не новее текущего от {old_dt})"
+            )
             return
 
-    # 5. Обновляем запись в БД
-    if not angle_row:
-        cur.execute(f"""
-            INSERT INTO media_angles (product_id, angle_num, {ext}_path, {ext}_mtime, thumb_path)
-            VALUES (?, ?, ?, ?, ?)
-        """, (product_id, parsed["angle_num"], rel_file_path, mtime, thumb_rel_path))
-    else:
-        cur.execute(f"""
-            UPDATE media_angles SET {ext}_path = ?, {ext}_mtime = ?, thumb_path = ?
-            WHERE id = ?
-        """, (rel_file_path, mtime, thumb_rel_path, angle_row["id"]))
+        safe_sku = re.sub(r'[^\w\-. ]', '_', parsed["sku"])
+        suffix_str = "" if parsed["angle_num"] == 0 else f"_{parsed['angle_num']}"
+        rel_file_path = os.path.join(parsed["cat1"], f"{safe_sku}{suffix_str}.{ext}")
+        full_file_path = os.path.join(ORIGINALS_DIR, rel_file_path)
 
-    cur.execute("UPDATE products SET updated_at = ? WHERE id = ?", (time.time(), product_id))
-    conn.commit()
-    conn.close()
+        existing_thumb = angle_row["thumb_path"] if angle_row else None
+        existing_thumb_exists = bool(
+            existing_thumb and os.path.exists(os.path.join(THUMBS_DIR, existing_thumb))
+        )
+        need_thumb = (
+            ext == "jpg"
+            or not angle_row
+            or not angle_row["jpg_path"]
+            or not existing_thumb_exists
+        )
 
-    action_label = "Обновлен (новая версия)" if existing_mtime > 0 else "Добавлен"
-    report["uploaded"].append(f"{filename} — {action_label}")
+        # Сначала проверяем картинку (не создавая пустых папок и записей в БД при ошибке)
+        try:
+            _validate_image_bytes(file_bytes)
+        except Exception as e:
+            report["rejected"].append(f"{display_name} (ошибка чтения картинки: {e})")
+            return
+
+        new_thumb_rel_path = os.path.join(parsed["cat1"], f"{safe_sku}{suffix_str}.jpg")
+        full_thumb_path = os.path.join(THUMBS_DIR, new_thumb_rel_path)
+
+        if need_thumb:
+            os.makedirs(os.path.dirname(full_thumb_path), exist_ok=True)
+            fd_t, tmp_thumb_path = tempfile.mkstemp(
+                prefix=".tmp_thumb_", suffix=".jpg", dir=os.path.dirname(full_thumb_path)
+            )
+            os.close(fd_t)
+            try:
+                make_thumbnail_to_path(file_bytes, tmp_thumb_path)
+            except Exception as e:
+                report["rejected"].append(f"{display_name} (ошибка генерации превью: {e})")
+                return
+            os.chmod(tmp_thumb_path, 0o644)
+            os.utime(tmp_thumb_path, (mtime, mtime))
+
+        os.makedirs(os.path.dirname(full_file_path), exist_ok=True)
+        fd_o, tmp_orig_path = tempfile.mkstemp(
+            prefix=".tmp_orig_", suffix=f".{ext}", dir=os.path.dirname(full_file_path)
+        )
+        with os.fdopen(fd_o, "wb") as f:
+            f.write(file_bytes)
+        os.chmod(tmp_orig_path, 0o644)
+        os.utime(tmp_orig_path, (mtime, mtime))
+
+        final_thumb_rel_path = new_thumb_rel_path if need_thumb else existing_thumb
+        old_rel_path = angle_row[f"{ext}_path"] if angle_row else None
+
+        if product_id is None:
+            cur.execute("""
+                INSERT INTO products (sku, sku_normalized, cat_level1, cat_level2, cat_level3, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (parsed["sku"], parsed["sku_norm"], parsed["cat1"], parsed["cat2"], parsed["cat3"], time.time()))
+            product_id = cur.lastrowid
+
+        if not angle_row:
+            cur.execute(f"""
+                INSERT INTO media_angles (product_id, angle_num, {ext}_path, {ext}_mtime, thumb_path, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (product_id, parsed["angle_num"], rel_file_path, mtime, final_thumb_rel_path, parsed["angle_num"]))
+        else:
+            cur.execute(f"""
+                UPDATE media_angles SET {ext}_path = ?, {ext}_mtime = ?, thumb_path = ?
+                WHERE id = ?
+            """, (rel_file_path, mtime, final_thumb_rel_path, angle_row["id"]))
+
+        cur.execute("UPDATE products SET updated_at = ? WHERE id = ?", (time.time(), product_id))
+
+        os.replace(tmp_orig_path, full_file_path)
+        tmp_orig_path = None
+        if tmp_thumb_path is not None:
+            os.replace(tmp_thumb_path, full_thumb_path)
+            tmp_thumb_path = None
+
+        conn.commit()
+
+        # Если сменился регистр имени файла — удаляем старую версию
+        if old_rel_path and old_rel_path != rel_file_path:
+            _safe_remove(os.path.join(ORIGINALS_DIR, old_rel_path))
+        if need_thumb and existing_thumb and existing_thumb != final_thumb_rel_path:
+            _safe_remove(os.path.join(THUMBS_DIR, existing_thumb))
+
+        action_label = "Обновлен (новая версия)" if existing_mtime > 0 else "Добавлен"
+        report["uploaded"].append(f"{display_name} — {action_label}")
+    except Exception as e:
+        conn.rollback()
+        report["rejected"].append(f"{display_name} (ошибка сохранения: {e})")
+    finally:
+        _safe_remove(tmp_orig_path)
+        _safe_remove(tmp_thumb_path)
+        conn.close()

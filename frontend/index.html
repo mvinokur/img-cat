@@ -24,8 +24,13 @@
                     <a href="/" class="px-4 py-2 bg-slate-800 text-white text-sm font-medium rounded-lg hover:bg-slate-700">← В каталог</a>
                 </div>
 
+                <div x-show="authChecked && currentUser && !canUpload" x-cloak class="bg-amber-50 border border-amber-200 rounded-xl p-6 text-amber-900">
+                    <h2 class="font-bold text-lg mb-1">Недостаточно прав</h2>
+                    <p class="text-sm">У пользователя <span class="font-mono font-semibold" x-text="currentUser"></span> нет прав на загрузку файлов и изменение словаря категорий.</p>
+                </div>
+
                 <!-- Зона Drag & Drop -->
-                <div 
+                <div x-show="currentUser && canUpload" x-cloak 
                     @dragover.prevent="dragOver = true"
                     @dragleave.prevent="dragOver = false"
                     @drop.prevent="handleDrop($event)"
@@ -76,7 +81,7 @@
                 </div>
 
                 <!-- Редактор словаря категорий -->
-                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <div x-show="currentUser && canUpload" x-cloak class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
                     <h2 class="text-lg font-bold text-slate-900 mb-1">Словарь расшифровки префиксов</h2>
                     <p class="text-xs text-slate-500 mb-4">Укажите код (например, <code class="bg-slate-100 px-1 rounded">SV</code> или <code class="bg-slate-100 px-1 rounded">SV-FD</code>) и его название на сайте. Чтобы удалить перевод, оставьте название пустым.</p>
                     
@@ -156,6 +161,14 @@
                             <span>🛒 Корзина</span>
                             <span class="bg-blue-800 text-xs px-2 py-0.5 rounded-full" x-text="cart.length"></span>
                         </button>
+
+                        <div x-show="currentUser" x-cloak class="flex items-center gap-2 pl-2 border-l border-slate-200">
+                            <span class="text-xs text-slate-500 font-mono hidden sm:inline" x-text="currentUser"></span>
+                            <button
+                                @click="logout()"
+                                class="px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
+                            >Выйти</button>
+                        </div>
                     </div>
                 </div>
             </header>
@@ -248,7 +261,7 @@
                                 <div @click="openModal(prod)" class="aspect-square bg-white relative cursor-pointer group overflow-hidden flex items-center justify-center border-b border-slate-200">
                                     <img 
                                         x-show="prod.angles.length > 0 && prod.angles[0].thumb_path" 
-                                        :src="'/storage/thumbs/' + prod.angles[0].thumb_path" 
+                                        :src="'/storage/thumbs/' + prod.angles[0].thumb_path + '?v=' + (prod.angles[0].version || 0)" 
                                         class="w-full h-full object-contain p-3 group-hover:scale-105 transition-transform"
                                         loading="lazy"
                                     >
@@ -278,6 +291,7 @@
                                             x-text="isSeriesInCart(prod) ? '✓ В корзине' : '+ В корзину'"
                                         ></button>
                                         <button 
+                                            x-show="canDelete"
                                             @click="confirmDeleteSeries(prod)"
                                             title="Удалить всю серию"
                                             class="py-1.5 px-2.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition shrink-0"
@@ -301,7 +315,8 @@
 
     <!-- ==================== МОДАЛЬНОЕ ОКНО ТОВАРА (ПРОСМОТР РАКУРСОВ) ==================== -->
     <div x-show="activeProduct" x-cloak class="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4" @click.self="activeProduct = null">
-        <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl" x-if="activeProduct">
+        <template x-if="activeProduct">
+        <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
             <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
                 <div>
                     <h2 class="text-lg font-bold text-slate-900" x-text="activeProduct.sku"></h2>
@@ -314,7 +329,7 @@
                 <template x-for="angle in activeProduct.angles" :key="angle.id">
                     <div class="border border-slate-200 rounded-xl p-4 flex flex-col justify-between bg-slate-50/50">
                         <div class="aspect-square bg-white rounded-lg border border-slate-100 flex items-center justify-center overflow-hidden mb-3">
-                            <img :src="angle.jpg_path ? '/storage/originals/' + angle.jpg_path : '/storage/originals/' + angle.png_path" class="max-h-full max-w-full object-contain p-2">
+                            <img :src="(angle.jpg_path ? '/storage/originals/' + angle.jpg_path : '/storage/originals/' + angle.png_path) + '?v=' + (angle.version || 0)" class="max-h-full max-w-full object-contain p-2">
                         </div>
 
                         <div>
@@ -328,8 +343,8 @@
 
                             <!-- Прямое скачивание и добавление в корзину -->
                             <div class="flex flex-wrap gap-2 mt-3">
-                                <a x-show="angle.jpg_path" :href="'/storage/originals/' + angle.jpg_path" download class="flex-1 text-center py-1.5 bg-white border border-slate-300 hover:bg-slate-50 rounded text-xs font-medium">Скачать JPG</a>
-                                <a x-show="angle.png_path" :href="'/storage/originals/' + angle.png_path" download class="flex-1 text-center py-1.5 bg-white border border-slate-300 hover:bg-slate-50 rounded text-xs font-medium">Скачать PNG</a>
+                                <a x-show="angle.jpg_path" :href="'/storage/originals/' + angle.jpg_path + '?v=' + (angle.version || 0)" download class="flex-1 text-center py-1.5 bg-white border border-slate-300 hover:bg-slate-50 rounded text-xs font-medium">Скачать JPG</a>
+                                <a x-show="angle.png_path" :href="'/storage/originals/' + angle.png_path + '?v=' + (angle.version || 0)" download class="flex-1 text-center py-1.5 bg-white border border-slate-300 hover:bg-slate-50 rounded text-xs font-medium">Скачать PNG</a>
                                 <button 
                                     @click="toggleAngleInCart(activeProduct, angle)"
                                     :class="isAngleInCart(angle.id) ? 'bg-emerald-600 text-white' : 'bg-blue-600 text-white hover:bg-blue-700'"
@@ -342,6 +357,7 @@
                 </template>
             </div>
         </div>
+        </template>
     </div>
 
     <!-- ==================== ВЫЕЗЖАЮЩАЯ КОРЗИНА И ЭКСПОРТ ==================== -->
@@ -399,6 +415,8 @@
             return {
                 authChecked: false,
                 currentUser: null,
+                canUpload: false,
+                canDelete: false,
                 loginUsername: '',
                 loginPassword: '',
                 loginError: '',
@@ -443,23 +461,40 @@
                 skuListText: '',
                 activeSkuList: '',
 
+                handleUnauthorized() {
+                    this.currentUser = null;
+                    this.canUpload = false;
+                    this.canDelete = false;
+                    this.products = [];
+                    this.totalProducts = 0;
+                    this.categoryTree = {};
+                    this.dictionary = {};
+                    this.activeProduct = null;
+                    this.productToDelete = null;
+                },
+
                 async init() {
                     await this.checkAuth();
                     if (this.currentUser) {
-                        await Promise.all([this.fetchCategories(), this.fetchProducts()]);
+                        const tasks = [this.fetchCategories()];
+                        if (!this.isUploadPage) tasks.push(this.fetchProducts());
+                        await Promise.all(tasks);
                     }
                 },
+
                 async checkAuth() {
                     try {
                         const res = await fetch('/api/me');
                         if (res.ok) {
                             const data = await res.json();
                             this.currentUser = data.username;
+                            this.canUpload = !!data.can_upload;
+                            this.canDelete = !!data.can_delete;
                         } else {
-                            this.currentUser = null;
+                            this.handleUnauthorized();
                         }
                     } catch {
-                        this.currentUser = null;
+                        this.handleUnauthorized();
                     } finally {
                         this.authChecked = true;
                     }
@@ -482,8 +517,12 @@
                             throw new Error(data.detail || 'Ошибка входа');
                         }
                         this.currentUser = data.username;
+                        this.canUpload = !!data.can_upload;
+                        this.canDelete = !!data.can_delete;
                         this.loginPassword = '';
-                        await Promise.all([this.fetchCategories(), this.fetchProducts()]);
+                        const tasks = [this.fetchCategories()];
+                        if (!this.isUploadPage) tasks.push(this.fetchProducts());
+                        await Promise.all(tasks);
                     } catch (e) {
                         this.loginError = e.message;
                     } finally {
@@ -492,12 +531,14 @@
                 },
 
                 async logout() {
-                    await fetch('/api/logout', { method: 'POST' });
-                    this.currentUser = null;
+                    await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+                    this.handleUnauthorized();
                 },
 
                 async fetchCategories() {
                     const res = await fetch('/api/categories');
+                    if (res.status === 401) { this.handleUnauthorized(); return; }
+                    if (!res.ok) return;
                     const data = await res.json();
                     this.categoryTree = data.tree;
                     this.dictionary = data.dictionary;
@@ -505,21 +546,28 @@
 
                 async fetchProducts() {
                     this.loading = true;
-                    const params = new URLSearchParams({
-                        q: this.searchQuery,
-                        skus: this.activeSkuList,
-                        cat1: this.selectedCat1,
-                        cat2: this.selectedCat2,
-                        cat3: this.selectedCat3,
-                        incomplete_only: this.incompleteOnly,
-                        page: this.page,
-                        limit: this.limit
-                    });
-                    const res = await fetch('/api/products?' + params.toString());
-                    const data = await res.json();
-                    this.products = data.items;
-                    this.totalProducts = data.total;
-                    this.loading = false;
+                    try {
+                        const params = new URLSearchParams({
+                            q: this.searchQuery,
+                            skus: this.activeSkuList,
+                            cat1: this.selectedCat1,
+                            cat2: this.selectedCat2,
+                            cat3: this.selectedCat3,
+                            incomplete_only: this.incompleteOnly,
+                            page: this.page,
+                            limit: this.limit
+                        });
+                        const res = await fetch('/api/products?' + params.toString());
+                        if (res.status === 401) { this.handleUnauthorized(); return; }
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        const data = await res.json();
+                        this.products = data.items;
+                        this.totalProducts = data.total;
+                    } catch (e) {
+                        alert('Ошибка загрузки каталога: ' + e.message);
+                    } finally {
+                        this.loading = false;
+                    }
                 },
 
                 selectCategory(c1, c2, c3) {
@@ -533,8 +581,9 @@
                 resetFilters() {
                     this.searchQuery = '';
                     this.incompleteOnly = false;
+                    this.activeSkuList = '';
+                    this.skuListText = '';
                     this.selectCategory('', '', '');
-                    this.activeSkuList = ''
                 },
                 
                 applySkuList() {
@@ -573,6 +622,7 @@
                         const res = await fetch(`/api/products/${target.id}`, {
                             method: 'DELETE'
                         });
+                        if (res.status === 401) { this.handleUnauthorized(); return; }
                         if (!res.ok) {
                             const err = await res.json().catch(() => ({}));
                             throw new Error(err.detail || 'Ошибка удаления');
@@ -651,28 +701,33 @@
                 async downloadCart() {
                     this.exporting = true;
                     try {
-                        const res = await fetch('/api/export', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                angle_ids: this.cart.map(i => i.angle_id),
-                                format_choice: this.exportFormat,
-                                group_by_sku: this.groupBySku
-                            })
-                        });
-                        if (!res.ok) throw new Error('Ошибка экспорта');
-                        const blob = await res.blob();
-                        const url = window.URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `catalog_${this.exportFormat}_${new Date().toISOString().slice(0,10)}.zip`;
-                        document.body.appendChild(a);
-                        a.click();
-                        a.remove();
+                        const check = await fetch('/api/me');
+                        if (check.status === 401) { this.handleUnauthorized(); return; }
+                        if (!check.ok) throw new Error('HTTP ' + check.status);
+
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = '/api/export/download';
+                        form.style.display = 'none';
+                        const fields = {
+                            angle_ids: JSON.stringify(this.cart.map(i => i.angle_id)),
+                            format_choice: this.exportFormat,
+                            group_by_sku: this.groupBySku ? 'true' : 'false'
+                        };
+                        for (const [k, v] of Object.entries(fields)) {
+                            const input = document.createElement('input');
+                            input.type = 'hidden';
+                            input.name = k;
+                            input.value = v;
+                            form.appendChild(input);
+                        }
+                        document.body.appendChild(form);
+                        form.submit();
+                        form.remove();
                     } catch (e) {
                         alert('Не удалось скачать архив: ' + e.message);
                     } finally {
-                        this.exporting = false;
+                        setTimeout(() => { this.exporting = false; }, 1200);
                     }
                 },
 
@@ -702,6 +757,7 @@
                 handleFileSelect(e) {
                     if (e.target.files.length) {
                         this.uploadFiles(e.target.files);
+                        e.target.value = '';
                     }
                 },
                 async uploadFiles(fileList) {
@@ -721,6 +777,11 @@
                             method: 'POST',
                             body: formData
                         });
+                        if (res.status === 401) { this.handleUnauthorized(); return; }
+                        if (!res.ok) {
+                            const err = await res.json().catch(() => ({}));
+                            throw new Error(err.detail || ('HTTP ' + res.status));
+                        }
                         this.uploadReport = await res.json();
                         await this.fetchCategories();
                     } catch (e) {
@@ -732,21 +793,31 @@
 
                 async saveDictionary() {
                     if (!this.dictPrefix.trim()) return;
-                    await fetch('/api/dictionary', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ prefix: this.dictPrefix, title: this.dictTitle })
-                    });
-                    this.dictPrefix = '';
-                    this.dictTitle = '';
-                    await this.fetchCategories();
+                    try {
+                        const res = await fetch('/api/dictionary', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ prefix: this.dictPrefix, title: this.dictTitle })
+                        });
+                        if (res.status === 401) { this.handleUnauthorized(); return; }
+                        if (!res.ok) {
+                            const err = await res.json().catch(() => ({}));
+                            throw new Error(err.detail || ('HTTP ' + res.status));
+                        }
+                        this.dictPrefix = '';
+                        this.dictTitle = '';
+                        await this.fetchCategories();
+                    } catch (e) {
+                        alert('Ошибка сохранения словаря: ' + e.message);
+                    }
                 }
             }
         }
     </script>
     <!-- ==================== МОДАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ УДАЛЕНИЯ ==================== -->
     <div x-show="productToDelete" x-cloak class="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4" @click.self="productToDelete = null">
-        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4" x-if="productToDelete">
+        <template x-if="productToDelete">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
             <h3 class="text-lg font-bold text-slate-900">Удалить всю серию фото?</h3>
             <p class="text-sm text-slate-600">
                 Будет удалена карточка <span class="font-mono font-bold text-slate-900" x-text="productToDelete.sku"></span>, все её ракурсы (<span x-text="productToDelete.angles.length"></span>) и файлы JPG/PNG с диска. Это действие нельзя отменить.
@@ -765,6 +836,7 @@
                 ></button>
             </div>
         </div>
+        </template>
     </div>
     <!-- ==================== МОДАЛЬНОЕ ОКНО ПОИСКА ПО СПИСКУ ==================== -->
     <div x-show="listModalOpen" x-cloak class="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4" @click.self="listModalOpen = false">

@@ -1,17 +1,16 @@
 import hashlib
 import hmac
 import os
-import sqlite3
 from fastapi import Depends, HTTPException, Request, Response, status
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from config import DB_PATH
+from database import get_db
 
 COOKIE_NAME = "catalog_session"
 MAX_AGE_SECONDS = 60 * 60 * 24 * 30  # 30 дней
 
 
 def _get_secret_key() -> str:
-    # Можно задать CATALOG_SECRET_KEY в systemd; если не задан — сгенерируем и сохраним в /data/catalog-app/data/.secret_key
     env_key = os.environ.get("CATALOG_SECRET_KEY")
     if env_key:
         return env_key
@@ -41,13 +40,23 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def authenticate_user(username: str, password: str) -> str | None:
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+def _user_dict_from_row(row) -> dict:
+    return {
+        "username": row["username"],
+        "can_upload": bool(row["can_upload"]),
+        "can_delete": bool(row["can_delete"]),
+    }
+
+
+def authenticate_user(username: str, password: str) -> dict | None:
+    conn = get_db()
     try:
         cur = conn.cursor()
         cur.execute(
-            "SELECT username, password_hash, is_active FROM users WHERE username = ?",
+            """
+            SELECT username, password_hash, is_active, can_upload, can_delete
+            FROM users WHERE username = ?
+            """,
             (username.strip(),),
         )
         row = cur.fetchone()
@@ -55,7 +64,7 @@ def authenticate_user(username: str, password: str) -> str | None:
             return None
         if not verify_password(password, row["password_hash"]):
             return None
-        return row["username"]
+        return _user_dict_from_row(row)
     finally:
         conn.close()
 
@@ -68,8 +77,7 @@ def set_session_cookie(response: Response, username: str) -> None:
         max_age=MAX_AGE_SECONDS,
         httponly=True,
         samesite="lax",
-        # Если сайт открывается по HTTPS — поставьте secure=True; по HTTP в локальной сети оставьте False
-        secure=False,
+        secure=False,  # Локальная сеть работает по HTTP
         path="/",
     )
 
@@ -78,15 +86,59 @@ def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(key=COOKIE_NAME, path="/")
 
 
-def get_current_user(request: Request) -> str:
+def get_current_user(request: Request) -> dict:
     token = request.cookies.get(COOKIE_NAME)
     if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Требуется вход")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Требуется вход"
+        )
     try:
         data = _serializer.loads(token, max_age=MAX_AGE_SECONDS)
         username = data.get("u")
         if not username:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверная сессия")
-        return username
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверная сессия"
+            )
     except (SignatureExpired, BadSignature):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Сессия истекла или недействительна")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Сессия истекла или недействительна",
+        )
+
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT username, is_active, can_upload, can_delete
+            FROM users WHERE username = ?
+            """,
+            (username,),
+        )
+        row = cur.fetchone()
+        if not row or not row["is_active"]:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Пользователь отключён или удалён",
+            )
+        return _user_dict_from_row(row)
+    finally:
+        conn.close()
+
+
+def require_upload(user: dict = Depends(get_current_user)) -> dict:
+    if not user["can_upload"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Нет прав на загрузку и редактирование каталога",
+        )
+    return user
+
+
+def require_delete(user: dict = Depends(get_current_user)) -> dict:
+    if not user["can_delete"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Нет прав на удаление из каталога",
+        )
+    return user
