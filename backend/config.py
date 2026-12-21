@@ -1,9 +1,10 @@
 import os
 
+STORAGE_DIR = "/mnt/storage-drive/catalog-data"
 BASE_DIR = "/opt/catalog-app"
 DB_PATH = os.path.join(BASE_DIR, "data", "catalog.db")
-ORIGINALS_DIR = os.path.join(BASE_DIR, "storage", "originals")
-THUMBS_DIR = os.path.join(BASE_DIR, "storage", "thumbs")
+ORIGINALS_DIR = os.path.join(STORAGE_DIR, "originals")
+THUMBS_DIR = os.path.join(STORAGE_DIR, "thumbs")
 GOOGLE_CREDS_PATH = os.path.join(BASE_DIR, "data", "gsheets.json")
 
 # Настройки Google Таблицы
