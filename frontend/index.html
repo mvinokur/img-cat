@@ -125,23 +125,7 @@
             <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
                 <div class="w-full px-4 lg:px-6 h-16 flex items-center justify-between gap-3">
                     <div class="flex items-center gap-2.5 shrink-0">
-                        <button
-                            type="button"
-                            @click="toggleSidebar()"
-                            :class="sidebarOpen ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'"
-                            class="px-2.5 py-2 text-sm font-medium rounded-lg border flex items-center gap-1.5 relative transition"
-                            :title="sidebarOpen ? 'Скрыть панель категорий' : 'Показать панель категорий'"
-                        >
-                            <span>☰</span>
-                            <span class="hidden sm:inline">Категории</span>
-                            <span
-                                x-show="!sidebarOpen && (selectedCat1 || incompleteOnly)"
-                                class="w-2 h-2 rounded-full bg-blue-600 absolute -top-0.5 -right-0.5"
-                            ></span>
-                        </button>
-
                         <span class="font-bold text-lg lg:text-xl tracking-tight text-slate-900 cursor-pointer whitespace-nowrap" @click="resetFilters()">Графические материалы</span>
-                        <span class="hidden lg:inline-block text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium whitespace-nowrap" x-text="'Товаров: ' + totalProducts"></span>
                     </div>
 
                     <!-- Поиск + кнопка по списку -->
@@ -190,9 +174,8 @@
                 </div>
             </header>
 
-            <!-- Рабочая область на всю ширину -->
-            <div class="w-full px-4 lg:px-6 py-4 flex-1 flex flex-col gap-4">
-
+            <!-- Верхняя сворачиваемая панель (прокручивается вместе со страницей) -->
+            <div class="w-full px-4 lg:px-6 pt-4 pb-3">
                 <!-- ЕДИНАЯ ВЕРХНЯЯ ПАНЕЛЬ: [ Новые фото | Журнал | Скрыто ] -->
                 <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                     <div class="px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70" :class="topPanelMode !== 'hidden' ? 'border-b border-slate-200' : ''">
@@ -338,6 +321,100 @@
                         </div>
                     </div>
                 </section>
+            </div>
+
+            <!-- Фиксированная панель-ограничитель на всю ширину страницы -->
+            <div class="sticky top-16 z-20 w-full bg-white border-y border-slate-200 shadow-sm">
+                <div class="w-full px-4 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2.5 text-xs">
+                        <button
+                            type="button"
+                            @click="toggleSidebar()"
+                            :class="sidebarOpen ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'"
+                            class="px-2.5 py-1.5 text-xs font-medium rounded-lg border flex items-center gap-1.5 relative transition shrink-0"
+                            :title="sidebarOpen ? 'Скрыть панель категорий' : 'Показать панель категорий'"
+                        >
+                            <span>☰</span>
+                            <span class="hidden sm:inline">Категории</span>
+                            <span
+                                x-show="!sidebarOpen && (selectedCat1 || incompleteOnly)"
+                                class="w-2 h-2 rounded-full bg-blue-600 absolute -top-0.5 -right-0.5"
+                            ></span>
+                        </button>
+
+                        <span class="h-4 w-px bg-slate-200 hidden sm:inline-block"></span>
+
+                        <span class="font-medium text-slate-600" x-text="'Найдено: ' + totalProducts"></span>
+
+                        <template x-if="selectedCat1">
+                            <span class="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full font-medium" x-text="(dictionary[selectedCat3 || selectedCat2 || selectedCat1] || selectedCat3 || selectedCat2 || selectedCat1)"></span>
+                        </template>
+
+                        <template x-if="activeSkuList.trim()">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    x-show="totalProducts > 0"
+                                    @click="addAllFoundToCart()"
+                                    :disabled="addingAllFound"
+                                    class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-semibold transition disabled:opacity-50"
+                                    x-text="addingAllFound ? 'Добавляем...' : '+ Всю выборку в корзину'"
+                                ></button>
+                                <button
+                                    type="button"
+                                    x-show="unmatchedSkus.length > 0"
+                                    @click="listModalOpen = true"
+                                    class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold transition"
+                                    x-text="'⚠️ Не найдено: ' + unmatchedSkus.length"
+                                ></button>
+                            </div>
+                        </template>
+
+                        <button
+                            x-show="selectedCat1 || searchQuery || incompleteOnly || activeSkuList.trim()"
+                            @click="resetFilters()"
+                            class="text-blue-600 hover:underline font-medium"
+                        >Сбросить всё</button>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <!-- Сортировка -->
+                        <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
+                            <button
+                                type="button"
+                                @click="setSort('sku')"
+                                :class="sortBy === 'sku' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                class="px-2.5 py-1 rounded-md transition"
+                            >По имени</button>
+                            <button
+                                type="button"
+                                @click="setSort('newest')"
+                                :class="sortBy === 'newest' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                class="px-2.5 py-1 rounded-md transition"
+                            >Сначала новые</button>
+                        </div>
+
+                        <!-- Размер страницы -->
+                        <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
+                            <button
+                                type="button"
+                                @click="setLimit(48)"
+                                :class="limit === 48 ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                class="px-2 py-1 rounded-md transition"
+                            >48</button>
+                            <button
+                                type="button"
+                                @click="setLimit(96)"
+                                :class="limit === 96 ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                class="px-2 py-1 rounded-md transition"
+                            >96</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Рабочая область на всю ширину -->
+            <div class="w-full px-4 lg:px-6 py-4 flex-1 flex flex-col gap-4">
 
                 <!-- Основной блок: Выдвижной sticky-сайдбар + Резиновая сетка -->
                 <div class="flex flex-col md:flex-row gap-4 items-start flex-1">
@@ -346,15 +423,8 @@
                     <aside
                         x-show="sidebarOpen"
                         x-cloak
-                        class="w-full md:w-64 lg:w-72 shrink-0 md:sticky md:top-20 md:max-h-[calc(100vh-6rem)] flex flex-col gap-3"
+                        class="w-full md:w-64 lg:w-72 shrink-0 md:sticky md:top-[8rem] md:max-h-[calc(100vh-9rem)] flex flex-col gap-3"
                     >
-                        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm shrink-0">
-                            <label class="flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none">
-                                <input type="checkbox" x-model="incompleteOnly" @change="page = 1; fetchProducts()" class="rounded text-blue-600">
-                                <span>Только неполные (нет JPG/PNG)</span>
-                            </label>
-                        </div>
-
                         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col min-h-0 flex-1">
                             <div class="flex items-center justify-between mb-2.5 shrink-0">
                                 <h2 class="font-bold text-xs uppercase tracking-wider text-slate-400">Категории</h2>
@@ -417,81 +487,30 @@
                                 </template>
                             </div>
                         </div>
+
+                        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm shrink-0">
+                            <label class="flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer select-none">
+                                <input type="checkbox" x-model="incompleteOnly" @change="page = 1; fetchProducts()" class="rounded text-blue-600">
+                                <span>Только неполные (нет JPG/PNG)</span>
+                            </label>
+                        </div>
+
+                        <div class="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200 shadow-sm shrink-0 flex items-center justify-between gap-2 text-xs text-slate-600">
+                            <span class="whitespace-nowrap">
+                                Товаров: <strong class="font-semibold text-slate-900" x-text="catalogStats.total_products"></strong>
+                            </span>
+                            <span class="h-3.5 w-px bg-slate-200 shrink-0"></span>
+                            <span
+                                class="whitespace-nowrap"
+                                :title="'Ракурсов: ' + catalogStats.total_angles + ' (JPG: ' + catalogStats.total_jpg + ', PNG: ' + catalogStats.total_png + ')'"
+                            >
+                                Всего фото: <strong class="font-semibold text-slate-900" x-text="catalogStats.total_photos"></strong>
+                            </span>
+                        </div>
                     </aside>
 
-                    <!-- Правая часть: Тулбар + Резиновая сетка карточек -->
+                    <!-- Правая часть: Резиновая сетка карточек -->
                     <main class="flex-1 min-w-0 w-full space-y-3">
-
-                        <!-- Тулбар над сеткой -->
-                        <div class="flex flex-wrap items-center justify-between gap-2 bg-white px-3.5 py-2 rounded-xl border border-slate-200 shadow-sm">
-                            <div class="flex flex-wrap items-center gap-2 text-xs">
-                                <span class="font-medium text-slate-600" x-text="'Найдено: ' + totalProducts"></span>
-
-                                <template x-if="selectedCat1">
-                                    <span class="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full font-medium" x-text="(dictionary[selectedCat3 || selectedCat2 || selectedCat1] || selectedCat3 || selectedCat2 || selectedCat1)"></span>
-                                </template>
-
-                                <template x-if="activeSkuList.trim()">
-                                    <div class="flex flex-wrap items-center gap-1.5">
-                                        <button
-                                            type="button"
-                                            x-show="totalProducts > 0"
-                                            @click="addAllFoundToCart()"
-                                            :disabled="addingAllFound"
-                                            class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-semibold transition disabled:opacity-50"
-                                            x-text="addingAllFound ? 'Добавляем...' : '+ Всю выборку в корзину'"
-                                        ></button>
-                                        <button
-                                            type="button"
-                                            x-show="unmatchedSkus.length > 0"
-                                            @click="listModalOpen = true"
-                                            class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold transition"
-                                            x-text="'⚠️ Не найдено: ' + unmatchedSkus.length"
-                                        ></button>
-                                    </div>
-                                </template>
-
-                                <button
-                                    x-show="selectedCat1 || searchQuery || incompleteOnly || activeSkuList.trim()"
-                                    @click="resetFilters()"
-                                    class="text-blue-600 hover:underline font-medium"
-                                >Сбросить всё</button>
-                            </div>
-
-                            <div class="flex items-center gap-2">
-                                <!-- Сортировка -->
-                                <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
-                                    <button
-                                        type="button"
-                                        @click="setSort('sku')"
-                                        :class="sortBy === 'sku' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-                                        class="px-2.5 py-1 rounded-md transition"
-                                    >По имени</button>
-                                    <button
-                                        type="button"
-                                        @click="setSort('newest')"
-                                        :class="sortBy === 'newest' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-                                        class="px-2.5 py-1 rounded-md transition"
-                                    >Сначала новые</button>
-                                </div>
-
-                                <!-- Размер страницы -->
-                                <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
-                                    <button
-                                        type="button"
-                                        @click="setLimit(48)"
-                                        :class="limit === 48 ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-                                        class="px-2 py-1 rounded-md transition"
-                                    >48</button>
-                                    <button
-                                        type="button"
-                                        @click="setLimit(96)"
-                                        :class="limit === 96 ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-                                        class="px-2 py-1 rounded-md transition"
-                                    >96</button>
-                                </div>
-                            </div>
-                        </div>
 
                         <div x-show="loading" class="text-center py-20 text-slate-400">Загрузка каталога...</div>
 
@@ -919,6 +938,13 @@
                 incompleteOnly: false,
                 categoryTree: {},
                 dictionary: {},
+                catalogStats: {
+                    total_products: 0,
+                    total_angles: 0,
+                    total_jpg: 0,
+                    total_png: 0,
+                    total_photos: 0
+                },
                 loading: false,
                 activeProduct: null,
 
@@ -1065,6 +1091,13 @@
                     this.totalProducts = 0;
                     this.categoryTree = {};
                     this.dictionary = {};
+                    this.catalogStats = {
+                        total_products: 0,
+                        total_angles: 0,
+                        total_jpg: 0,
+                        total_png: 0,
+                        total_photos: 0
+                    };
                     this.recentMedia = [];
                     this.activityLog = [];
                     this.activeProduct = null;
@@ -1209,6 +1242,9 @@
                     const data = await res.json();
                     this.categoryTree = data.tree;
                     this.dictionary = data.dictionary;
+                    if (data.stats) {
+                        this.catalogStats = data.stats;
+                    }
                 },
 
                 async fetchProducts() {

@@ -755,6 +755,15 @@ def get_categories(_: dict = Depends(get_current_user)):
             ORDER BY cat_level1 ASC, cat_level2 ASC, cat_level3 ASC
         """)
         rows = cur.fetchall()
+
+        cur.execute("""
+            SELECT
+                COUNT(*) AS total_angles,
+                COALESCE(SUM(CASE WHEN jpg_path IS NOT NULL THEN 1 ELSE 0 END), 0) AS total_jpg,
+                COALESCE(SUM(CASE WHEN png_path IS NOT NULL THEN 1 ELSE 0 END), 0) AS total_png
+            FROM media_angles
+        """)
+        media_stats = cur.fetchone()
     finally:
         conn.close()
 
@@ -784,7 +793,23 @@ def get_categories(_: dict = Depends(get_current_user)):
                     }
                 tree[c1]["children"][c2]["children"][c3]["count"] += cnt
 
-    return {"tree": tree, "dictionary": dictionary}
+    total_products = sum(r["cnt"] for r in rows)
+    total_angles = media_stats["total_angles"]
+    total_jpg = media_stats["total_jpg"]
+    total_png = media_stats["total_png"]
+    total_photos = total_jpg + total_png
+
+    return {
+        "tree": tree,
+        "dictionary": dictionary,
+        "stats": {
+            "total_products": total_products,
+            "total_angles": total_angles,
+            "total_jpg": total_jpg,
+            "total_png": total_png,
+            "total_photos": total_photos,
+        },
+    }
 
 
 class DictItem(BaseModel):
@@ -990,7 +1015,7 @@ def _build_export_response(angle_ids: List[int], format_choice: str, group_by_sk
     finally:
         conn.close()
 
-    zs = zipstream.ZipStream(compress_type=zipfile.ZIP_STORED)
+    zs = zipstream.ZipStream(compress_type=zipfile.ZIP_STORED)  # pyright: ignore[reportAttributeAccessIssue]
 
     for r in rows:
         safe_folder = make_safe_sku(r['sku']) or f"product_{r['product_id']}"
