@@ -13,6 +13,11 @@
         .thin-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
         .thin-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
         .thin-scroll { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+        .carousel-scroll::-webkit-scrollbar { height: 8px; }
+        .carousel-scroll::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 9999px; }
+        .carousel-scroll::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 9999px; }
+        .carousel-scroll::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        .carousel-scroll { scrollbar-width: auto; scrollbar-color: #94a3b8 #f1f5f9; }
     </style>
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased" x-data="catalogApp()" x-init="init()" @keydown.escape.window="handleEscape()">
@@ -219,8 +224,22 @@
                         </div>
 
                         <div class="flex items-center gap-2 text-xs text-slate-500">
-                            <span x-show="topPanelMode === 'recent'" class="hidden sm:inline">Последние загруженные и обновлённые серии</span>
+                            <span x-show="topPanelMode === 'recent'" class="hidden sm:inline">Последние 50 добавленных товаров</span>
                             <span x-show="topPanelMode === 'log'" class="hidden sm:inline">Последние 150 действий в каталоге</span>
+                            <div x-show="topPanelMode === 'recent' && recentMedia.length > 0" class="inline-flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    @click="scrollCarousel(-1)"
+                                    title="Прокрутить влево"
+                                    class="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition leading-none"
+                                >‹</button>
+                                <button
+                                    type="button"
+                                    @click="scrollCarousel(1)"
+                                    title="Прокрутить вправо"
+                                    class="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition leading-none"
+                                >›</button>
+                            </div>
                             <button
                                 x-show="topPanelMode !== 'hidden'"
                                 type="button"
@@ -235,18 +254,29 @@
                         <div x-show="recentMedia.length === 0" class="text-xs text-slate-400 text-center py-4">
                             Пока нет загруженных товаров.
                         </div>
-                        <div x-show="recentMedia.length > 0" class="flex gap-3 overflow-x-auto pb-1.5 snap-x thin-scroll">
+                        <div
+                            x-ref="recentCarousel"
+                            x-show="recentMedia.length > 0"
+                            @wheel="onCarouselWheel($event)"
+                            @mousedown="onCarouselMouseDown($event)"
+                            @dragstart.prevent
+                            :class="carouselDragging ? 'cursor-grabbing select-none' : 'cursor-grab'"
+                            class="flex gap-3 overflow-x-auto pb-2 carousel-scroll"
+                        >
                             <template x-for="item in recentMedia" :key="'recent-' + item.id">
                                 <button
                                     type="button"
-                                    @click="openModal(item)"
-                                    class="w-40 shrink-0 snap-start text-left bg-white border border-slate-200 hover:border-blue-400 hover:shadow-md rounded-lg overflow-hidden transition group flex flex-col"
+                                    draggable="false"
+                                    @click="onRecentCardClick(item)"
+                                    :class="carouselDragging ? 'cursor-grabbing' : 'cursor-pointer'"
+                                    class="w-40 shrink-0 text-left bg-white border border-slate-200 hover:border-blue-400 hover:shadow-md rounded-lg overflow-hidden transition group flex flex-col"
                                 >
                                     <div class="h-28 w-full bg-white relative flex items-center justify-center border-b border-slate-100 overflow-hidden">
                                         <img
                                             x-show="item.angles && item.angles.length > 0 && item.angles[0].thumb_path"
                                             :src="'/storage/thumbs/' + item.angles[0].thumb_path + '?v=' + (item.angles[0].version || 0)"
-                                            class="max-w-full max-h-full object-contain p-1.5 group-hover:scale-105 transition-transform"
+                                            class="max-w-full max-h-full object-contain p-1.5 group-hover:scale-105 transition-transform pointer-events-none select-none"
+                                            draggable="false"
                                             loading="lazy"
                                         >
                                         <span
@@ -897,6 +927,11 @@
                 topPanelMode: ['recent', 'log', 'hidden'].includes(savedTopMode) ? savedTopMode : 'recent',
                 recentMedia: [],
                 activityLog: [],
+                carouselDragging: false,
+                _carouselStartX: 0,
+                _carouselStartScroll: 0,
+                _carouselMoved: false,
+                _carouselListenersBound: false,
 
                 // Корзина
                 cart: JSON.parse(localStorage.getItem('media_cart') || '[]'),
@@ -1051,7 +1086,65 @@
                     await Promise.all(tasks);
                 },
 
+                bindCarouselDragListeners() {
+                    if (this._carouselListenersBound) return;
+                    this._carouselListenersBound = true;
+                    window.addEventListener('mousemove', (e) => {
+                        if (!this.carouselDragging) return;
+                        const el = this.$refs.recentCarousel;
+                        if (!el) return;
+                        const dx = e.clientX - this._carouselStartX;
+                        if (Math.abs(dx) > 5) this._carouselMoved = true;
+                        el.scrollLeft = this._carouselStartScroll - dx;
+                    });
+                    window.addEventListener('mouseup', () => {
+                        if (!this.carouselDragging) return;
+                        this.carouselDragging = false;
+                        if (this._carouselMoved) {
+                            setTimeout(() => { this._carouselMoved = false; }, 0);
+                        }
+                    });
+                },
+
+                onCarouselMouseDown(e) {
+                    if (e.button !== 0) return;
+                    const el = this.$refs.recentCarousel;
+                    if (!el || el.scrollWidth <= el.clientWidth) return;
+                    this.carouselDragging = true;
+                    this._carouselMoved = false;
+                    this._carouselStartX = e.clientX;
+                    this._carouselStartScroll = el.scrollLeft;
+                },
+
+                onCarouselWheel(e) {
+                    const el = this.$refs.recentCarousel;
+                    if (!el || el.scrollWidth <= el.clientWidth) return;
+                    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                        e.preventDefault();
+                        let delta = e.deltaY;
+                        if (e.deltaMode === 1) delta *= 32;
+                        else if (e.deltaMode === 2) delta *= el.clientWidth;
+                        el.scrollLeft += delta;
+                    }
+                },
+
+                scrollCarousel(dir) {
+                    const el = this.$refs.recentCarousel;
+                    if (!el) return;
+                    const step = Math.max(320, Math.round(el.clientWidth * 0.7));
+                    el.scrollBy({ left: dir * step, behavior: 'smooth' });
+                },
+
+                onRecentCardClick(item) {
+                    if (this._carouselMoved) {
+                        this._carouselMoved = false;
+                        return;
+                    }
+                    this.openModal(item);
+                },
+
                 async init() {
+                    this.bindCarouselDragListeners();
                     await this.checkAuth();
                     if (this.currentUser) {
                         await this.loadCatalogData();
@@ -1148,7 +1241,7 @@
 
                 async fetchRecentMedia() {
                     try {
-                        const res = await fetch('/api/recent-media?limit=20');
+                        const res = await fetch('/api/recent-media?limit=50');
                         if (res.status === 401) { this.handleUnauthorized(); return; }
                         if (res.ok) {
                             const data = await res.json();
@@ -1542,11 +1635,9 @@
                 recentBadgeLabel(badge) {
                     const map = {
                         new: 'Новое',
-                        updated: 'Обновлено',
-                        mixed: 'Нов. + Обн.',
-                        recent: 'Недавнее'
+                        recent: 'Ранее'
                     };
-                    return map[badge] || 'Недавнее';
+                    return map[badge] || 'Ранее';
                 },
                 recentBadgeClass(badge) {
                     const map = {

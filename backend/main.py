@@ -689,103 +689,50 @@ def get_activity_log(limit: int = 150, _: dict = Depends(get_current_user)):
 
 
 @app.get("/api/recent-media")
-def get_recent_media(limit: int = 20, _: dict = Depends(get_current_user)):
-    safe_limit = max(1, min(limit, 40))
+def get_recent_media(limit: int = 50, _: dict = Depends(get_current_user)):
+    """Возвращает последние добавленные товары строго по created_at (без учёта правок/обновлений)."""
+    safe_limit = max(1, min(limit, 100))
     conn = get_db()
     try:
         cur = conn.cursor()
         cur.execute(
             """
-            SELECT
-                l.product_id,
-                MAX(l.created_at) AS last_event_at,
-                COUNT(*) AS event_count,
-                SUM(CASE WHEN l.action = 'added' THEN 1 ELSE 0 END) AS added_count,
-                SUM(CASE WHEN l.action = 'updated' THEN 1 ELSE 0 END) AS updated_count,
-                (
-                    SELECT l2.username
-                    FROM activity_log l2
-                    WHERE l2.product_id = l.product_id AND l2.action IN ('added', 'updated')
-                    ORDER BY l2.id DESC
-                    LIMIT 1
-                ) AS last_username
-            FROM activity_log l
-            JOIN products p ON p.id = l.product_id
-            WHERE l.action IN ('added', 'updated')
-            GROUP BY l.product_id
-            ORDER BY last_event_at DESC
+            SELECT *
+            FROM products
+            ORDER BY COALESCE(created_at, 0) DESC, id DESC
             LIMIT ?
             """,
             (safe_limit,),
         )
-        meta_rows = [dict(r) for r in cur.fetchall()]
-        ordered_ids = [r["product_id"] for r in meta_rows]
-        meta_by_id = {}
-        for r in meta_rows:
-            added_c = r["added_count"] or 0
-            upd_c = r["updated_count"] or 0
-            if added_c > 0 and upd_c > 0:
-                badge = "mixed"
-            elif added_c > 0:
-                badge = "new"
-            else:
-                badge = "updated"
-            meta_by_id[r["product_id"]] = {
-                "last_event_at": r["last_event_at"],
-                "event_count": r["event_count"],
-                "added_count": added_c,
-                "updated_count": upd_c,
-                "last_username": r["last_username"] or "",
-                "badge": badge,
-            }
-
-        # Если лог ещё пустой/короткий — дополняем последними обновлёнными товарами из БД
-        if len(ordered_ids) < safe_limit:
-            need = safe_limit - len(ordered_ids)
-            if ordered_ids:
-                ph = ",".join("?" for _ in ordered_ids)
-                cur.execute(
-                    f"""
-                    SELECT id, COALESCE(updated_at, created_at, 0) AS ts
-                    FROM products
-                    WHERE id NOT IN ({ph})
-                    ORDER BY ts DESC, id DESC
-                    LIMIT ?
-                    """,
-                    ordered_ids + [need],
-                )
-            else:
-                cur.execute(
-                    """
-                    SELECT id, COALESCE(updated_at, created_at, 0) AS ts
-                    FROM products
-                    ORDER BY ts DESC, id DESC
-                    LIMIT ?
-                    """,
-                    (need,),
-                )
-            for r in cur.fetchall():
-                pid = r["id"]
-                ordered_ids.append(pid)
-                meta_by_id[pid] = {
-                    "last_event_at": r["ts"],
-                    "event_count": 0,
-                    "added_count": 0,
-                    "updated_count": 0,
-                    "last_username": "",
-                    "badge": "recent",
-                }
-
-        if not ordered_ids:
+        ordered_products = [dict(r) for r in cur.fetchall()]
+        if not ordered_products:
             return {"items": []}
 
+        ordered_ids = [p["id"] for p in ordered_products]
         ph = ",".join("?" for _ in ordered_ids)
-        cur.execute(f"SELECT * FROM products WHERE id IN ({ph})", ordered_ids)
-        prod_map = {r["id"]: dict(r) for r in cur.fetchall()}
-        ordered_products = [prod_map[pid] for pid in ordered_ids if pid in prod_map]
+        cur.execute(
+            f"""
+            SELECT product_id, username
+            FROM activity_log
+            WHERE action = 'added' AND product_id IN ({ph})
+            ORDER BY id ASC
+            """,
+            ordered_ids,
+        )
+        added_by_map: dict[int, str] = {}
+        for r in cur.fetchall():
+            pid = r["product_id"]
+            if pid not in added_by_map:
+                added_by_map[pid] = r["username"] or ""
+
         _attach_angles_batch(cur, ordered_products)
         for p in ordered_products:
-            p["recent_meta"] = meta_by_id.get(p["id"], {})
+            has_added_log = p["id"] in added_by_map
+            p["recent_meta"] = {
+                "last_event_at": p.get("created_at") or 0,
+                "last_username": added_by_map.get(p["id"], ""),
+                "badge": "new" if has_added_log else "recent",
+            }
 
         return {"items": ordered_products}
     finally:
