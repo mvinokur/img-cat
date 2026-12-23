@@ -2,5 +2,7 @@ backend/__pycache__/
 backend/venv/
 storage/
 data/
-frontend/index.html.bak_2026-12-21
-backend.bak_2026-12-21/
+*.bak
+*.bak_*
+*.bak.*/
+.env

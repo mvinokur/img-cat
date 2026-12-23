@@ -1,4 +1,5 @@
 import sqlite3
+import time
 from config import DB_PATH
 
 
@@ -36,6 +37,35 @@ def ensure_users_table(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def log_activity(
+    conn: sqlite3.Connection,
+    action: str,
+    username: str,
+    sku: str,
+    message: str,
+    product_id: int | None = None,
+    angle_num: int | None = None,
+    fmt: str | None = None,
+    created_at: float | None = None,
+) -> None:
+    """Записывает событие в activity_log внутри текущей транзакции (без commit)."""
+    ts = time.time() if created_at is None else created_at
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO activity_log (action, username, product_id, sku, angle_num, fmt, message, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (action, username or "system", product_id, sku, angle_num, fmt, message, ts),
+    )
+    cur.execute(
+        """
+        DELETE FROM activity_log
+        WHERE id NOT IN (SELECT id FROM activity_log ORDER BY id DESC LIMIT 1000)
+        """
+    )
+
+
 def init_db() -> None:
     conn = get_db()
     try:
@@ -51,9 +81,20 @@ def init_db() -> None:
             cat_level2 TEXT,
             cat_level3 TEXT,
             in_google_sheet INTEGER DEFAULT 0,
+            created_at REAL,
             updated_at REAL
         )
         """)
+
+        # Миграция created_at для существующих БД
+        product_cols = _table_columns(cur, "products")
+        if "created_at" not in product_cols:
+            cur.execute("ALTER TABLE products ADD COLUMN created_at REAL")
+        now_ts = time.time()
+        cur.execute(
+            "UPDATE products SET created_at = COALESCE(updated_at, ?) WHERE created_at IS NULL",
+            (now_ts,),
+        )
 
         cur.execute("""
         CREATE TABLE IF NOT EXISTS media_angles (
@@ -83,11 +124,31 @@ def init_db() -> None:
         )
         """)
 
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS activity_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            action TEXT NOT NULL,
+            username TEXT NOT NULL DEFAULT 'system',
+            product_id INTEGER,
+            sku TEXT NOT NULL,
+            angle_num INTEGER,
+            fmt TEXT,
+            message TEXT NOT NULL,
+            created_at REAL NOT NULL
+        )
+        """)
+
         ensure_users_table(conn)
 
         cur.execute("CREATE INDEX IF NOT EXISTS idx_sku_norm ON products(sku_normalized)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_cat1 ON products(cat_level1)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_cat2 ON products(cat_level2)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_cat3 ON products(cat_level3)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_products_created ON products(created_at DESC, id DESC)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_activity_log_id ON activity_log(id DESC)")
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_activity_log_recent ON activity_log(action, product_id, created_at DESC)"
+        )
 
         conn.commit()
     finally:

@@ -5,12 +5,59 @@ import tempfile
 import time
 from datetime import datetime
 from PIL import Image
-from database import get_db
+from database import get_db, log_activity
 from config import ORIGINALS_DIR, THUMBS_DIR, ALLOWED_ROOT_PREFIXES
 
 
+def make_safe_sku(sku: str) -> str:
+    return re.sub(r'[^\w\-. ]', '_', sku).strip()
+
+
+def build_angle_rel_path(cat1: str, sku: str, angle_num: int, ext: str) -> str:
+    safe_sku = make_safe_sku(sku)
+    suffix_str = "" if angle_num == 0 else f"_{angle_num}"
+    return os.path.join(cat1, f"{safe_sku}{suffix_str}.{ext}")
+
+
+def parse_sku_metadata(sku_raw: str) -> dict | None:
+    """
+    Проверяет артикул и выделяет уровни категорий.
+    Возвращает None, если артикул некорректен или не содержит разделителя.
+    """
+    sku = (sku_raw or "").strip()
+    if not sku or "/" in sku or "\\" in sku or "\x00" in sku:
+        return None
+    if sku in (".", "..") or ".." in sku.split("/"):
+        return None
+
+    sku_norm = re.sub(r'\s+', ' ', sku).upper()
+    parts = [p for p in re.split(r'[-\s]+', sku_norm) if p]
+    if len(parts) < 2:
+        return None
+
+    cat1 = parts[0]
+    if cat1 in (".", "..") or "/" in cat1 or "\\" in cat1:
+        return None
+    if ALLOWED_ROOT_PREFIXES and cat1 not in ALLOWED_ROOT_PREFIXES:
+        return None
+
+    if not make_safe_sku(sku) or make_safe_sku(sku) in (".", ".."):
+        return None
+
+    cat2 = f"{parts[0]}-{parts[1]}" if len(parts) >= 2 else None
+    cat3 = f"{parts[0]}-{parts[1]}-{parts[2]}" if len(parts) >= 3 else None
+
+    return {
+        "sku": sku,
+        "sku_norm": sku_norm,
+        "cat1": cat1,
+        "cat2": cat2,
+        "cat3": cat3,
+    }
+
+
 def parse_filename(filename: str):
-    clean_name = os.path.basename(filename)
+    clean_name = os.path.basename(filename.replace("\\", "/"))
     base, ext = os.path.splitext(clean_name)
     ext = ext.lower().lstrip('.')
     if ext not in ('jpg', 'jpeg', 'png'):
@@ -24,32 +71,20 @@ def parse_filename(filename: str):
         base.strip(),
     )
     if match:
-        sku = match.group('sku').strip()
+        sku_raw = match.group('sku').strip()
         angle_num = int(match.group('angle') or match.group('angle_paren'))
     else:
-        sku = base.strip()
+        sku_raw = base.strip()
         angle_num = 0  # Файл без суффикса получает индекс 0 и идет первым
 
-    sku_norm = re.sub(r'\s+', ' ', sku).upper()
-    parts = [p for p in re.split(r'[-\s]+', sku_norm) if p]
-    if len(parts) < 2:
+    meta = parse_sku_metadata(sku_raw)
+    if not meta:
         return None
-
-    cat1 = parts[0]
-    if ALLOWED_ROOT_PREFIXES and cat1 not in ALLOWED_ROOT_PREFIXES:
-        return None
-
-    cat2 = f"{parts[0]}-{parts[1]}" if len(parts) >= 2 else None
-    cat3 = f"{parts[0]}-{parts[1]}-{parts[2]}" if len(parts) >= 3 else None
 
     return {
-        "sku": sku,
-        "sku_norm": sku_norm,
+        **meta,
         "angle_num": angle_num,
         "ext": ext,
-        "cat1": cat1,
-        "cat2": cat2,
-        "cat3": cat3,
     }
 
 
@@ -79,8 +114,14 @@ def _safe_remove(path: str | None) -> None:
             pass
 
 
-def process_single_file(filename: str, file_bytes: bytes, mtime: float, report: dict):
-    display_name = os.path.basename(filename)
+def process_single_file(
+    filename: str,
+    file_bytes: bytes,
+    mtime: float,
+    report: dict,
+    username: str = "system",
+):
+    display_name = os.path.basename(filename.replace("\\", "/"))
     parsed = parse_filename(display_name)
     if not parsed:
         report["rejected"].append(f"{display_name} (не удалось определить категорию или формат)")
@@ -92,9 +133,11 @@ def process_single_file(filename: str, file_bytes: bytes, mtime: float, report: 
     try:
         cur = conn.cursor()
 
-        cur.execute("SELECT id FROM products WHERE sku_normalized = ?", (parsed["sku_norm"],))
+        cur.execute("SELECT id, sku, cat_level1 FROM products WHERE sku_normalized = ?", (parsed["sku_norm"],))
         product_row = cur.fetchone()
         product_id = product_row["id"] if product_row else None
+        canonical_sku = product_row["sku"] if product_row else parsed["sku"]
+        canonical_cat1 = product_row["cat_level1"] if product_row else parsed["cat1"]
 
         angle_row = None
         if product_id is not None:
@@ -115,9 +158,7 @@ def process_single_file(filename: str, file_bytes: bytes, mtime: float, report: 
             )
             return
 
-        safe_sku = re.sub(r'[^\w\-. ]', '_', parsed["sku"])
-        suffix_str = "" if parsed["angle_num"] == 0 else f"_{parsed['angle_num']}"
-        rel_file_path = os.path.join(parsed["cat1"], f"{safe_sku}{suffix_str}.{ext}")
+        rel_file_path = build_angle_rel_path(canonical_cat1, canonical_sku, parsed["angle_num"], ext)
         full_file_path = os.path.join(ORIGINALS_DIR, rel_file_path)
 
         existing_thumb = angle_row["thumb_path"] if angle_row else None
@@ -138,7 +179,7 @@ def process_single_file(filename: str, file_bytes: bytes, mtime: float, report: 
             report["rejected"].append(f"{display_name} (ошибка чтения картинки: {e})")
             return
 
-        new_thumb_rel_path = os.path.join(parsed["cat1"], f"{safe_sku}{suffix_str}.jpg")
+        new_thumb_rel_path = build_angle_rel_path(canonical_cat1, canonical_sku, parsed["angle_num"], "jpg")
         full_thumb_path = os.path.join(THUMBS_DIR, new_thumb_rel_path)
 
         if need_thumb:
@@ -166,12 +207,13 @@ def process_single_file(filename: str, file_bytes: bytes, mtime: float, report: 
 
         final_thumb_rel_path = new_thumb_rel_path if need_thumb else existing_thumb
         old_rel_path = angle_row[f"{ext}_path"] if angle_row else None
+        now_ts = time.time()
 
         if product_id is None:
             cur.execute("""
-                INSERT INTO products (sku, sku_normalized, cat_level1, cat_level2, cat_level3, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (parsed["sku"], parsed["sku_norm"], parsed["cat1"], parsed["cat2"], parsed["cat3"], time.time()))
+                INSERT INTO products (sku, sku_normalized, cat_level1, cat_level2, cat_level3, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (parsed["sku"], parsed["sku_norm"], parsed["cat1"], parsed["cat2"], parsed["cat3"], now_ts, now_ts))
             product_id = cur.lastrowid
 
         if not angle_row:
@@ -185,7 +227,28 @@ def process_single_file(filename: str, file_bytes: bytes, mtime: float, report: 
                 WHERE id = ?
             """, (rel_file_path, mtime, final_thumb_rel_path, angle_row["id"]))
 
-        cur.execute("UPDATE products SET updated_at = ? WHERE id = ?", (time.time(), product_id))
+        cur.execute("UPDATE products SET updated_at = ? WHERE id = ?", (now_ts, product_id))
+
+        is_update = existing_mtime > 0
+        fmt_label = ext.upper()
+        angle_label = "главный" if parsed["angle_num"] == 0 else f"ракурс #{parsed['angle_num']}"
+        log_action = "updated" if is_update else "added"
+        log_msg = (
+            f"Обновлён {fmt_label} ({angle_label})"
+            if is_update
+            else f"Добавлен {fmt_label} ({angle_label})"
+        )
+        log_activity(
+            conn,
+            action=log_action,
+            username=username,
+            sku=canonical_sku,
+            message=log_msg,
+            product_id=product_id,
+            angle_num=parsed["angle_num"],
+            fmt=fmt_label,
+            created_at=now_ts,
+        )
 
         os.replace(tmp_orig_path, full_file_path)
         tmp_orig_path = None
@@ -201,7 +264,7 @@ def process_single_file(filename: str, file_bytes: bytes, mtime: float, report: 
         if need_thumb and existing_thumb and existing_thumb != final_thumb_rel_path:
             _safe_remove(os.path.join(THUMBS_DIR, existing_thumb))
 
-        action_label = "Обновлен (новая версия)" if existing_mtime > 0 else "Добавлен"
+        action_label = "Обновлен (новая версия)" if is_update else "Добавлен"
         report["uploaded"].append(f"{display_name} — {action_label}")
     except Exception as e:
         conn.rollback()
