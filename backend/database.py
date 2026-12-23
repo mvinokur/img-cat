@@ -47,22 +47,34 @@ def log_activity(
     angle_num: int | None = None,
     fmt: str | None = None,
     created_at: float | None = None,
+    entity_type: str = "photo",
+    catalog_id: int | None = None,
 ) -> None:
     """Записывает событие в activity_log внутри текущей транзакции (без commit)."""
     ts = time.time() if created_at is None else created_at
+    etype = "catalog" if entity_type == "catalog" else "photo"
     cur = conn.cursor()
     cur.execute(
         """
-        INSERT INTO activity_log (action, username, product_id, sku, angle_num, fmt, message, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO activity_log (
+            action, username, product_id, catalog_id, entity_type, sku, angle_num, fmt, message, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (action, username or "system", product_id, sku, angle_num, fmt, message, ts),
+        (action, username or "system", product_id, catalog_id, etype, sku, angle_num, fmt, message, ts),
     )
+    keep_limit = 500 if etype == "catalog" else 1000
     cur.execute(
         """
         DELETE FROM activity_log
-        WHERE id NOT IN (SELECT id FROM activity_log ORDER BY id DESC LIMIT 1000)
-        """
+        WHERE entity_type = ? AND id NOT IN (
+            SELECT id FROM activity_log
+            WHERE entity_type = ?
+            ORDER BY id DESC
+            LIMIT ?
+        )
+        """,
+        (etype, etype, keep_limit),
     )
 
 
@@ -86,7 +98,6 @@ def init_db() -> None:
         )
         """)
 
-        # Миграция created_at для существующих БД
         product_cols = _table_columns(cur, "products")
         if "created_at" not in product_cols:
             cur.execute("ALTER TABLE products ADD COLUMN created_at REAL")
@@ -125,11 +136,32 @@ def init_db() -> None:
         """)
 
         cur.execute("""
+        CREATE TABLE IF NOT EXISTS catalog_pdfs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            filename TEXT UNIQUE NOT NULL,
+            download_name TEXT NOT NULL,
+            section TEXT NOT NULL,
+            section_norm TEXT NOT NULL,
+            series TEXT NOT NULL,
+            series_norm TEXT NOT NULL,
+            file_size INTEGER NOT NULL DEFAULT 0,
+            file_mtime REAL NOT NULL DEFAULT 0,
+            page_count INTEGER,
+            change_type TEXT NOT NULL DEFAULT 'new',
+            last_change_at REAL NOT NULL DEFAULT 0,
+            created_at REAL NOT NULL DEFAULT 0,
+            updated_at REAL NOT NULL DEFAULT 0
+        )
+        """)
+
+        cur.execute("""
         CREATE TABLE IF NOT EXISTS activity_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             action TEXT NOT NULL,
             username TEXT NOT NULL DEFAULT 'system',
             product_id INTEGER,
+            catalog_id INTEGER,
+            entity_type TEXT NOT NULL DEFAULT 'photo',
             sku TEXT NOT NULL,
             angle_num INTEGER,
             fmt TEXT,
@@ -138,6 +170,13 @@ def init_db() -> None:
         )
         """)
 
+        # Миграция activity_log для существующих БД
+        log_cols = _table_columns(cur, "activity_log")
+        if "entity_type" not in log_cols:
+            cur.execute("ALTER TABLE activity_log ADD COLUMN entity_type TEXT NOT NULL DEFAULT 'photo'")
+        if "catalog_id" not in log_cols:
+            cur.execute("ALTER TABLE activity_log ADD COLUMN catalog_id INTEGER")
+
         ensure_users_table(conn)
 
         cur.execute("CREATE INDEX IF NOT EXISTS idx_sku_norm ON products(sku_normalized)")
@@ -145,7 +184,14 @@ def init_db() -> None:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_cat2 ON products(cat_level2)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_cat3 ON products(cat_level3)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_products_created ON products(created_at DESC, id DESC)")
+
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_catalog_section ON catalog_pdfs(section_norm)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_catalog_series_norm ON catalog_pdfs(series_norm)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_catalog_last_change ON catalog_pdfs(last_change_at DESC, id DESC)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_catalog_mtime ON catalog_pdfs(file_mtime DESC, id DESC)")
+
         cur.execute("CREATE INDEX IF NOT EXISTS idx_activity_log_id ON activity_log(id DESC)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_activity_log_entity ON activity_log(entity_type, id DESC)")
         cur.execute(
             "CREATE INDEX IF NOT EXISTS idx_activity_log_recent ON activity_log(action, product_id, created_at DESC)"
         )

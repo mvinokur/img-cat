@@ -26,7 +26,14 @@ from auth import (
     require_upload,
     set_session_cookie,
 )
-from config import BASE_DIR, ORIGINALS_DIR, THUMBS_DIR, ZIP_TZ_OFFSET_HOURS
+from catalogs import (
+    _serialize_catalog_row,
+    format_file_size,
+    is_pypdf_available,
+    make_safe_segment,
+    sync_catalogs,
+)
+from config import BASE_DIR, CATALOGS_DIR, ORIGINALS_DIR, THUMBS_DIR, ZIP_TZ_OFFSET_HOURS
 from database import get_db, init_db, log_activity
 from processor import (
     build_angle_rel_path,
@@ -40,6 +47,7 @@ from processor import (
 async def lifespan(app: FastAPI):
     os.makedirs(ORIGINALS_DIR, exist_ok=True)
     os.makedirs(THUMBS_DIR, exist_ok=True)
+    os.makedirs(CATALOGS_DIR, exist_ok=True)
     init_db()
     yield
 
@@ -48,8 +56,10 @@ app = FastAPI(lifespan=lifespan)
 
 os.makedirs(ORIGINALS_DIR, exist_ok=True)
 os.makedirs(THUMBS_DIR, exist_ok=True)
+os.makedirs(CATALOGS_DIR, exist_ok=True)
 app.mount("/storage/originals", StaticFiles(directory=ORIGINALS_DIR), name="originals")
 app.mount("/storage/thumbs", StaticFiles(directory=THUMBS_DIR), name="thumbs")
+app.mount("/storage/catalogs", StaticFiles(directory=CATALOGS_DIR), name="catalogs")
 
 FRONTEND_INDEX = os.path.join(BASE_DIR, "frontend", "index.html")
 ZIP_FALLBACK_TZ = timezone(timedelta(hours=ZIP_TZ_OFFSET_HOURS))
@@ -665,25 +675,36 @@ def delete_single_angle(
 
 # --- API Ленты новинок и Журнала ---
 @app.get("/api/activity-log")
-def get_activity_log(limit: int = 150, _: dict = Depends(get_current_user)):
+def get_activity_log(
+    limit: int = 150,
+    entity_type: str = "all",
+    _: dict = Depends(get_current_user),
+):
     safe_limit = max(1, min(limit, 150))
+    et = entity_type if entity_type in ("photo", "catalog") else "all"
     conn = get_db()
     try:
         cur = conn.cursor()
+        where_sql = "WHERE l.entity_type = ?" if et != "all" else ""
+        params = (et, safe_limit) if et != "all" else (safe_limit,)
         cur.execute(
-            """
+            f"""
             SELECT
-                l.id, l.action, l.username, l.product_id, l.sku, l.angle_num, l.fmt, l.message, l.created_at,
-                p.id AS live_product_id
+                l.id, l.action, l.username, l.entity_type,
+                l.product_id, l.catalog_id, l.sku, l.angle_num, l.fmt, l.message, l.created_at,
+                p.id AS live_product_id,
+                c.id AS live_catalog_id
             FROM activity_log l
             LEFT JOIN products p ON p.id = l.product_id
+            LEFT JOIN catalog_pdfs c ON c.id = l.catalog_id
+            {where_sql}
             ORDER BY l.id DESC
             LIMIT ?
             """,
-            (safe_limit,),
+            params,
         )
         items = [dict(r) for r in cur.fetchall()]
-        return {"items": items}
+        return {"items": items, "entity_type": et}
     finally:
         conn.close()
 
@@ -1067,6 +1088,288 @@ def export_cart_form(
         raise HTTPException(status_code=400, detail="Неверный список ракурсов")
     grouped = group_by_sku.lower() in ("true", "1", "yes", "on")
     return _build_export_response(ids, format_choice, grouped)
+
+
+# --- API PDF-каталогов ---
+@app.get("/api/catalogs/sections")
+async def get_catalog_sections(_: dict = Depends(get_current_user)):
+    await run_in_threadpool(sync_catalogs, "auto", False)
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT
+                section,
+                COUNT(*) AS count,
+                COALESCE(SUM(COALESCE(page_count, 0)), 0) AS total_pages,
+                COALESCE(SUM(file_size), 0) AS total_size,
+                SUM(CASE WHEN page_count IS NULL THEN 1 ELSE 0 END) AS unknown_pages_count
+            FROM catalog_pdfs
+            GROUP BY section
+            ORDER BY section ASC
+            """
+        )
+        sections = [
+            {
+                "name": r["section"],
+                "count": r["count"],
+                "total_pages": r["total_pages"],
+                "total_size": r["total_size"],
+                "size_human": format_file_size(r["total_size"]),
+                "unknown_pages_count": r["unknown_pages_count"],
+            }
+            for r in cur.fetchall()
+        ]
+        total_catalogs = sum(s["count"] for s in sections)
+        total_pages = sum(s["total_pages"] for s in sections)
+        total_size = sum(s["total_size"] for s in sections)
+        unknown_pages_count = sum(s["unknown_pages_count"] for s in sections)
+        return {
+            "sections": sections,
+            "stats": {
+                "total_catalogs": total_catalogs,
+                "total_pages": total_pages,
+                "total_size": total_size,
+                "size_human": format_file_size(total_size),
+                "unknown_pages_count": unknown_pages_count,
+                "pypdf_available": is_pypdf_available(),
+            },
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/api/catalogs/recent")
+async def get_recent_catalogs(limit: int = 50, _: dict = Depends(get_current_user)):
+    await run_in_threadpool(sync_catalogs, "auto", False)
+    safe_limit = max(1, min(limit, 100))
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT * FROM catalog_pdfs
+            ORDER BY COALESCE(last_change_at, file_mtime, 0) DESC, id DESC
+            LIMIT ?
+            """,
+            (safe_limit,),
+        )
+        items = [_serialize_catalog_row(r) for r in cur.fetchall()]
+        return {"items": items}
+    finally:
+        conn.close()
+
+
+@app.get("/api/catalogs")
+async def list_catalogs(
+    q: str = "",
+    section: str = "",
+    sort: str = "name",
+    page: int = 1,
+    limit: int = 48,
+    _: dict = Depends(get_current_user),
+):
+    await run_in_threadpool(sync_catalogs, "auto", False)
+    page = max(1, page)
+    limit = max(1, min(limit, 200))
+    sort_mode = sort if sort in ("name", "mtime", "updated") else "name"
+
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        where_clauses = ["1=1"]
+        params = []
+
+        if q.strip():
+            q_norm = re.sub(r"\s+", " ", q.strip()).upper()
+            where_clauses.append("(series_norm LIKE ? OR section_norm LIKE ?)")
+            params.extend([f"%{q_norm}%", f"%{q_norm}%"])
+
+        if section.strip():
+            where_clauses.append("section = ?")
+            params.append(section.strip())
+
+        where_sql = " AND ".join(where_clauses)
+        offset = (page - 1) * limit
+
+        cur.execute(f"SELECT COUNT(*) AS total FROM catalog_pdfs WHERE {where_sql}", params)
+        total = cur.fetchone()["total"]
+
+        if sort_mode == "mtime":
+            order_sql = "file_mtime DESC, id DESC"
+        elif sort_mode == "updated":
+            order_sql = "COALESCE(last_change_at, file_mtime, 0) DESC, id DESC"
+        else:
+            order_sql = "section ASC, series ASC"
+
+        cur.execute(
+            f"""
+            SELECT * FROM catalog_pdfs
+            WHERE {where_sql}
+            ORDER BY {order_sql}
+            LIMIT ? OFFSET ?
+            """,
+            params + [limit, offset],
+        )
+        items = [_serialize_catalog_row(r) for r in cur.fetchall()]
+        return {
+            "total": total,
+            "page": page,
+            "limit": limit,
+            "sort": sort_mode,
+            "items": items,
+        }
+    finally:
+        conn.close()
+
+
+@app.post("/api/catalogs/sync")
+async def trigger_catalog_sync(user: dict = Depends(require_upload)):
+    report = await run_in_threadpool(sync_catalogs, user["username"], True)
+    return report
+
+
+@app.get("/api/catalogs/{catalog_id}")
+def get_single_catalog(catalog_id: int, _: dict = Depends(get_current_user)):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM catalog_pdfs WHERE id = ?", (catalog_id,))
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="PDF-каталог не найден")
+        return _serialize_catalog_row(row)
+    finally:
+        conn.close()
+
+
+@app.delete("/api/catalogs/{catalog_id}")
+def delete_catalog_pdf(catalog_id: int, user: dict = Depends(require_delete)):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM catalog_pdfs WHERE id = ?", (catalog_id,))
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="PDF-каталог не найден")
+
+        filename = row["filename"]
+        series = row["series"]
+        section = row["section"]
+        cur.execute("DELETE FROM catalog_pdfs WHERE id = ?", (catalog_id,))
+        log_activity(
+            conn,
+            action="catalog_deleted",
+            username=user["username"],
+            sku=f"Серия {series}",
+            message=f"Удалён PDF ({section})",
+            fmt="PDF",
+            entity_type="catalog",
+            catalog_id=None,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    full_path = _is_safe_child(CATALOGS_DIR, filename)
+    if full_path:
+        _safe_remove_file(full_path)
+
+    return {"status": "ok", "deleted_id": catalog_id, "series": series}
+
+
+class CatalogCartValidateRequest(BaseModel):
+    catalog_ids: List[int]
+
+
+@app.post("/api/catalogs/cart/validate")
+def validate_catalog_cart(req: CatalogCartValidateRequest, _: dict = Depends(get_current_user)):
+    if not req.catalog_ids:
+        return {"items": []}
+    unique_ids = list(dict.fromkeys(req.catalog_ids))
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        ph = ",".join("?" for _ in unique_ids)
+        cur.execute(f"SELECT * FROM catalog_pdfs WHERE id IN ({ph})", unique_ids)
+        rows = {}
+        for r in cur.fetchall():
+            rows[r["id"]] = {
+                "catalog_id": r["id"],
+                "series": r["series"],
+                "section": r["section"],
+                "display_title": f"Серия {r['series']}",
+                "download_name": r["download_name"],
+                "file_size": r["file_size"],
+                "size_human": format_file_size(r["file_size"]),
+                "page_count": r["page_count"],
+                "file_mtime": r["file_mtime"],
+            }
+        return {"items": [rows[cid] for cid in unique_ids if cid in rows]}
+    finally:
+        conn.close()
+
+
+@app.post("/api/catalogs/export/download")
+def export_catalogs_zip(
+    catalog_ids: str = Form("[]"),
+    group_by_section: str = Form("true"),
+    _: dict = Depends(get_current_user),
+):
+    try:
+        ids = [int(x) for x in json.loads(catalog_ids)]
+    except Exception:
+        raise HTTPException(status_code=400, detail="Неверный список каталогов")
+    if not ids:
+        raise HTTPException(status_code=400, detail="Корзина каталогов пуста")
+
+    grouped = group_by_section.lower() in ("true", "1", "yes", "on")
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        ph = ",".join("?" for _ in ids)
+        cur.execute(
+            f"SELECT * FROM catalog_pdfs WHERE id IN ({ph}) ORDER BY section ASC, series ASC",
+            ids,
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+    zs = zipstream.ZipStream(compress_type=zipfile.ZIP_STORED)
+    used_arcnames: set[str] = set()
+    added_count = 0
+
+    for r in rows:
+        full_path = _is_safe_child(CATALOGS_DIR, r["filename"])
+        if not full_path:
+            continue
+        base_name = r["download_name"]
+        if grouped:
+            folder = make_safe_segment(r["section"])
+            arcname = f"{folder}/{base_name}"
+        else:
+            arcname = base_name
+
+        if arcname in used_arcnames:
+            stem, ext = os.path.splitext(base_name)
+            candidate = f"{stem}_{r['id']}{ext}"
+            arcname = f"{make_safe_segment(r['section'])}/{candidate}" if grouped else candidate
+
+        used_arcnames.add(arcname)
+        zs.add_path(full_path, arcname)
+        added_count += 1
+
+    if added_count == 0:
+        raise HTTPException(status_code=404, detail="Выбранные PDF-файлы не найдены на диске")
+
+    date_str = datetime.now().strftime("%Y-%m-%d")
+    return StreamingResponse(
+        zs,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="catalogs_pdf_{date_str}.zip"'},
+    )
 
 
 # --- API Авторизации ---

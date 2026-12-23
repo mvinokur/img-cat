@@ -121,22 +121,48 @@
     <!-- ==================== ОСНОВНОЙ КАТАЛОГ (/) ==================== -->
     <template x-if="!isUploadPage">
         <div class="min-h-screen flex flex-col">
-            <!-- Верхняя панель (на всю ширину экрана) -->
-            <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+            <!-- Верхняя панель (на всю ширину экрана) с вкладками Фото / Каталог -->
+            <header class="bg-slate-100/90 backdrop-blur border-b border-slate-200 sticky top-0 z-30">
                 <div class="w-full px-4 lg:px-6 h-16 flex items-center justify-between gap-3">
-                    <div class="flex items-center gap-2.5 shrink-0">
-                        <span class="font-bold text-lg lg:text-xl tracking-tight text-slate-900 cursor-pointer whitespace-nowrap" @click="resetFilters()">Графические материалы</span>
-                    </div>
+                    <!-- Вкладки в стиле браузера -->
+                    <nav class="flex items-end self-end gap-1 shrink-0" role="tablist">
+                        <button
+                            type="button"
+                            role="tab"
+                            :aria-selected="activeTab === 'photos'"
+                            @click="switchTab('photos')"
+                            :class="activeTab === 'photos'
+                                ? 'bg-white text-slate-900 border-slate-200 border-b-white font-bold shadow-[0_-1px_3px_rgba(15,23,42,0.06)] z-10'
+                                : 'bg-slate-200/70 text-slate-600 border-transparent hover:bg-slate-200 hover:text-slate-900 font-medium'"
+                            class="relative -mb-px px-4 lg:px-5 py-2.5 rounded-t-xl border border-b text-sm flex items-center gap-2 transition whitespace-nowrap"
+                        >
+                            <span>🖼</span>
+                            <span>Фото</span>
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            :aria-selected="activeTab === 'catalog'"
+                            @click="switchTab('catalog')"
+                            :class="activeTab === 'catalog'
+                                ? 'bg-white text-slate-900 border-slate-200 border-b-white font-bold shadow-[0_-1px_3px_rgba(15,23,42,0.06)] z-10'
+                                : 'bg-slate-200/70 text-slate-600 border-transparent hover:bg-slate-200 hover:text-slate-900 font-medium'"
+                            class="relative -mb-px px-4 lg:px-5 py-2.5 rounded-t-xl border border-b text-sm flex items-center gap-2 transition whitespace-nowrap"
+                        >
+                            <span>📄</span>
+                            <span>Каталог</span>
+                        </button>
+                    </nav>
 
-                    <!-- Поиск + кнопка по списку -->
-                    <div class="flex-1 max-w-3xl flex items-center gap-2 min-w-0">
+                    <!-- Поиск: отдельный для каждой вкладки -->
+                    <div x-show="activeTab === 'photos'" class="flex-1 max-w-3xl flex items-center gap-2 min-w-0">
                         <div class="relative flex-1 min-w-0">
                             <input
                                 type="text"
                                 x-model="searchQuery"
                                 @input.debounce.250ms="onSearchInput()"
                                 placeholder="Поиск по артикулу..."
-                                class="w-full bg-slate-100 border border-transparent focus:bg-white focus:border-blue-500 rounded-lg pl-3.5 pr-8 py-2 text-sm outline-none transition"
+                                class="w-full bg-white border border-slate-200 focus:border-blue-500 rounded-lg pl-3.5 pr-8 py-2 text-sm outline-none transition shadow-sm"
                             >
                             <button x-show="searchQuery" @click="searchQuery = ''; page = 1; fetchProducts()" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 text-xs">✕</button>
                         </div>
@@ -144,7 +170,7 @@
                         <button
                             @click="listModalOpen = true"
                             :class="activeSkuList.trim() ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'"
-                            class="px-3 py-2 text-sm font-medium rounded-lg border flex items-center gap-1.5 shrink-0 transition"
+                            class="px-3 py-2 text-sm font-medium rounded-lg border flex items-center gap-1.5 shrink-0 transition shadow-sm"
                         >
                             <span>📋</span>
                             <span class="hidden md:inline">По списку</span>
@@ -152,9 +178,23 @@
                         </button>
                     </div>
 
-                    <!-- Действия -->
+                    <div x-show="activeTab === 'catalog'" x-cloak class="flex-1 max-w-3xl flex items-center gap-2 min-w-0">
+                        <div class="relative flex-1 min-w-0">
+                            <input
+                                type="text"
+                                x-model="catalogSearchQuery"
+                                @input.debounce.250ms="catalogPage = 1; fetchCatalogs()"
+                                placeholder="Поиск по серии или разделу..."
+                                class="w-full bg-white border border-slate-200 focus:border-blue-500 rounded-lg pl-3.5 pr-8 py-2 text-sm outline-none transition shadow-sm"
+                            >
+                            <button x-show="catalogSearchQuery" @click="catalogSearchQuery = ''; catalogPage = 1; fetchCatalogs()" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 text-xs">✕</button>
+                        </div>
+                    </div>
+
+                    <!-- Действия: уникальная корзина для каждой вкладки + профиль -->
                     <div class="flex items-center gap-2 shrink-0">
                         <button
+                            x-show="activeTab === 'photos'"
                             @click="cartOpen = true"
                             class="px-3.5 py-2 text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-2 shadow-sm transition"
                         >
@@ -163,8 +203,19 @@
                             <span class="bg-blue-800 text-xs px-2 py-0.5 rounded-full" x-text="cart.length"></span>
                         </button>
 
-                        <div x-show="currentUser" x-cloak class="flex items-center gap-2 pl-2 border-l border-slate-200">
-                            <span class="text-xs text-slate-500 font-mono hidden xl:inline" x-text="currentUser"></span>
+                        <button
+                            x-show="activeTab === 'catalog'"
+                            x-cloak
+                            @click="catalogCartOpen = true"
+                            class="px-3.5 py-2 text-sm font-medium rounded-lg bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-2 shadow-sm transition"
+                        >
+                            <span>🛒</span>
+                            <span class="hidden sm:inline">Корзина PDF</span>
+                            <span class="bg-rose-800 text-xs px-2 py-0.5 rounded-full" x-text="catalogCart.length"></span>
+                        </button>
+
+                        <div x-show="currentUser" x-cloak class="flex items-center gap-2 pl-2 border-l border-slate-300/70">
+                            <span class="text-xs text-slate-600 font-mono hidden xl:inline" x-text="currentUser"></span>
                             <button
                                 @click="logout()"
                                 class="px-2.5 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
@@ -174,6 +225,8 @@
                 </div>
             </header>
 
+            <!-- ==================== ВКЛАДКА: ФОТО ==================== -->
+            <div x-show="activeTab === 'photos'" class="flex-1 flex flex-col">
             <!-- Верхняя сворачиваемая панель (прокручивается вместе со страницей) -->
             <div class="w-full px-4 lg:px-6 pt-4 pb-3">
                 <!-- ЕДИНАЯ ВЕРХНЯЯ ПАНЕЛЬ: [ Новые фото | Журнал | Скрыто ] -->
@@ -212,13 +265,13 @@
                             <div x-show="topPanelMode === 'recent' && recentMedia.length > 0" class="inline-flex items-center gap-1">
                                 <button
                                     type="button"
-                                    @click="scrollCarousel(-1)"
+                                    @click="scrollCarousel(-1, 'recentCarousel')"
                                     title="Прокрутить влево"
                                     class="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition leading-none"
                                 >‹</button>
                                 <button
                                     type="button"
-                                    @click="scrollCarousel(1)"
+                                    @click="scrollCarousel(1, 'recentCarousel')"
                                     title="Прокрутить вправо"
                                     class="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition leading-none"
                                 >›</button>
@@ -240,8 +293,8 @@
                         <div
                             x-ref="recentCarousel"
                             x-show="recentMedia.length > 0"
-                            @wheel="onCarouselWheel($event)"
-                            @mousedown="onCarouselMouseDown($event)"
+                            @wheel="onCarouselWheel($event, 'recentCarousel')"
+                            @mousedown="onCarouselMouseDown($event, 'recentCarousel')"
                             @dragstart.prevent
                             :class="carouselDragging ? 'cursor-grabbing select-none' : 'cursor-grab'"
                             class="flex gap-3 overflow-x-auto pb-2 carousel-scroll"
@@ -286,12 +339,20 @@
                     </div>
 
                     <!-- Вкладка 2: Общедоступный журнал последних 150 действий -->
-                    <div x-show="topPanelMode === 'log'" class="px-3 py-2">
+                    <div x-show="topPanelMode === 'log'" class="px-3 py-2 space-y-2">
+                        <div class="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                            <div class="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-medium">
+                                <button type="button" @click="setJournalFilter('photo')" :class="journalFilter === 'photo' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'" class="px-2 py-0.5 rounded transition">Фото</button>
+                                <button type="button" @click="setJournalFilter('catalog')" :class="journalFilter === 'catalog' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'" class="px-2 py-0.5 rounded transition">Каталоги</button>
+                                <button type="button" @click="setJournalFilter('all')" :class="journalFilter === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'" class="px-2 py-0.5 rounded transition">Все</button>
+                            </div>
+                            <span class="text-[11px] text-slate-400" x-text="'Показано: ' + activityLog.length"></span>
+                        </div>
                         <div class="max-h-56 overflow-y-auto divide-y divide-slate-100 text-xs thin-scroll pr-1">
                             <template x-if="activityLog.length === 0">
-                                <p class="py-6 text-center text-slate-400">Журнал пока пуст — новые загрузки, переименования и удаления появятся здесь.</p>
+                                <p class="py-6 text-center text-slate-400">Записей пока нет.</p>
                             </template>
-                            <template x-for="entry in activityLog" :key="entry.id">
+                            <template x-for="entry in activityLog" :key="'plog-' + entry.id">
                                 <div class="py-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 hover:bg-slate-50/70 px-1 rounded">
                                     <div class="min-w-0 flex items-center flex-wrap gap-1.5">
                                         <span
@@ -307,7 +368,15 @@
                                                 x-text="entry.sku"
                                             ></button>
                                         </template>
-                                        <template x-if="!entry.live_product_id">
+                                        <template x-if="!entry.live_product_id && entry.live_catalog_id">
+                                            <button
+                                                type="button"
+                                                @click="openCatalogById(entry.live_catalog_id)"
+                                                class="font-mono font-semibold text-rose-700 hover:underline break-all text-left"
+                                                x-text="entry.sku"
+                                            ></button>
+                                        </template>
+                                        <template x-if="!entry.live_product_id && !entry.live_catalog_id">
                                             <span class="font-mono font-semibold text-slate-600 break-all" x-text="entry.sku"></span>
                                         </template>
                                         <span class="text-slate-500" x-text="entry.message"></span>
@@ -584,6 +653,442 @@
                             <button @click="page++; fetchProducts(); window.scrollTo(0,0)" :disabled="page >= Math.ceil(totalProducts / limit)" class="px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm disabled:opacity-40 hover:bg-slate-50">Вперед →</button>
                         </div>
                     </main>
+                </div>
+            </div>
+            </div>
+
+            <!-- ==================== ВКЛАДКА: КАТАЛОГ (PDF) ==================== -->
+            <div x-show="activeTab === 'catalog'" x-cloak class="flex-1 flex flex-col">
+                <!-- Верхняя сворачиваемая панель: Новые и обновлённые / Журнал / Скрыто -->
+                <div class="w-full px-4 lg:px-6 pt-4 pb-3">
+                    <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70" :class="topPanelMode !== 'hidden' ? 'border-b border-slate-200' : ''">
+                            <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
+                                <button
+                                    type="button"
+                                    @click="setTopPanelMode('recent')"
+                                    :class="topPanelMode === 'recent' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                    class="px-3 py-1 rounded-md transition flex items-center gap-1.5"
+                                >
+                                    <span>✨ Новые и обновлённые</span>
+                                    <span x-show="recentCatalogs.length > 0" class="text-[10px] bg-slate-200 text-slate-700 px-1.5 py-0.2 rounded-full" x-text="recentCatalogs.length"></span>
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="setTopPanelMode('log')"
+                                    :class="topPanelMode === 'log' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                    class="px-3 py-1 rounded-md transition flex items-center gap-1.5"
+                                >
+                                    <span>📜 Журнал</span>
+                                    <span x-show="activityLog.length > 0" class="text-[10px] bg-slate-200 text-slate-700 px-1.5 py-0.2 rounded-full" x-text="activityLog.length"></span>
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="setTopPanelMode('hidden')"
+                                    :class="topPanelMode === 'hidden' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                    class="px-3 py-1 rounded-md transition"
+                                >Скрыто</button>
+                            </div>
+
+                            <div class="flex items-center gap-2 text-xs text-slate-500">
+                                <span x-show="topPanelMode === 'recent'" class="hidden sm:inline">Последние 50 добавленных и обновлённых PDF</span>
+                                <span x-show="topPanelMode === 'log'" class="hidden sm:inline">Последние 150 действий в каталоге</span>
+                                <div x-show="topPanelMode === 'recent' && recentCatalogs.length > 0" class="inline-flex items-center gap-1">
+                                    <button
+                                        type="button"
+                                        @click="scrollCarousel(-1, 'catalogCarousel')"
+                                        title="Прокрутить влево"
+                                        class="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition leading-none"
+                                    >‹</button>
+                                    <button
+                                        type="button"
+                                        @click="scrollCarousel(1, 'catalogCarousel')"
+                                        title="Прокрутить вправо"
+                                        class="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition leading-none"
+                                    >›</button>
+                                </div>
+                                <button
+                                    x-show="topPanelMode !== 'hidden'"
+                                    type="button"
+                                    @click="refreshCatalogTopPanel()"
+                                    class="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition"
+                                >↻ Обновить</button>
+                            </div>
+                        </div>
+
+                        <!-- Лента новых и обновлённых PDF -->
+                        <div x-show="topPanelMode === 'recent'" class="p-3">
+                            <div x-show="recentCatalogs.length === 0" class="text-xs text-slate-400 text-center py-4">
+                                В папке каталогов пока нет PDF-файлов формата <code class="bg-slate-100 px-1 rounded">(Раздел)_Серия.pdf</code>.
+                            </div>
+                            <div
+                                x-ref="catalogCarousel"
+                                x-show="recentCatalogs.length > 0"
+                                @wheel="onCarouselWheel($event, 'catalogCarousel')"
+                                @mousedown="onCarouselMouseDown($event, 'catalogCarousel')"
+                                @dragstart.prevent
+                                :class="carouselDragging ? 'cursor-grabbing select-none' : 'cursor-grab'"
+                                class="flex gap-3 overflow-x-auto pb-2 carousel-scroll"
+                            >
+                                <template x-for="cat in recentCatalogs" :key="'recent-cat-' + cat.id">
+                                    <button
+                                        type="button"
+                                        draggable="false"
+                                        @click="onRecentCatalogClick(cat)"
+                                        :class="carouselDragging ? 'cursor-grabbing' : 'cursor-pointer'"
+                                        class="w-40 shrink-0 text-left bg-white border border-slate-200 hover:border-rose-400 hover:shadow-md rounded-lg overflow-hidden transition group flex flex-col"
+                                    >
+                                        <div class="h-28 w-full bg-slate-50 relative flex items-center justify-center border-b border-slate-100 overflow-hidden">
+                                            <div class="relative w-16 h-20 flex items-center justify-center pointer-events-none select-none group-hover:scale-105 transition-transform">
+                                                <svg viewBox="0 0 64 80" class="w-full h-full drop-shadow-sm" fill="none">
+                                                    <path d="M6 2h36l16 16v58a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+                                                    <path d="M42 2v14a2 2 0 0 0 2 2h14" fill="#e2e8f0" stroke="#cbd5e1" stroke-width="2" stroke-linejoin="round"/>
+                                                    <rect x="4" y="10" width="26" height="12" rx="3" fill="#e11d48"/>
+                                                    <text x="17" y="19" text-anchor="middle" fill="#ffffff" font-size="8" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">PDF</text>
+                                                </svg>
+                                                <span
+                                                    class="absolute inset-x-1 top-8 bottom-2 flex items-center justify-center text-center font-mono font-bold text-slate-800 leading-tight break-all px-0.5"
+                                                    :class="catalogMiniCodeClass(cat.series)"
+                                                    x-text="cat.series"
+                                                ></span>
+                                            </div>
+                                            <span
+                                                :class="cat.change_type === 'updated' ? 'bg-blue-600 text-white' : 'bg-emerald-600 text-white'"
+                                                class="absolute top-1.5 left-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded shadow-sm"
+                                                x-text="cat.change_type === 'updated' ? 'Обновлён' : 'Новый'"
+                                            ></span>
+                                            <span
+                                                class="absolute bottom-1.5 right-1.5 bg-slate-900/70 text-white text-[10px] px-1.5 py-0.5 rounded"
+                                                x-text="formatPagesShort(cat.page_count)"
+                                            ></span>
+                                        </div>
+                                        <div class="p-2 flex-1 flex flex-col justify-between gap-0.5">
+                                            <div class="text-[11px] font-bold text-slate-800 truncate group-hover:text-rose-700" :title="cat.display_title" x-text="cat.display_title"></div>
+                                            <div class="flex items-center justify-between gap-1 text-[10px] text-slate-400">
+                                                <span class="truncate" x-text="formatShortDate(cat.last_change_at || cat.file_mtime)"></span>
+                                                <span class="truncate shrink-0" x-text="cat.size_human"></span>
+                                            </div>
+                                        </div>
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+
+                        <!-- Общий журнал с фильтром -->
+                        <div x-show="topPanelMode === 'log'" class="px-3 py-2 space-y-2">
+                            <div class="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                                <div class="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-medium">
+                                    <button type="button" @click="setJournalFilter('photo')" :class="journalFilter === 'photo' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'" class="px-2 py-0.5 rounded transition">Фото</button>
+                                    <button type="button" @click="setJournalFilter('catalog')" :class="journalFilter === 'catalog' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'" class="px-2 py-0.5 rounded transition">Каталоги</button>
+                                    <button type="button" @click="setJournalFilter('all')" :class="journalFilter === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'" class="px-2 py-0.5 rounded transition">Все</button>
+                                </div>
+                                <span class="text-[11px] text-slate-400" x-text="'Показано: ' + activityLog.length"></span>
+                            </div>
+                            <div class="max-h-56 overflow-y-auto divide-y divide-slate-100 text-xs thin-scroll pr-1">
+                                <template x-if="activityLog.length === 0">
+                                    <p class="py-6 text-center text-slate-400">Записей пока нет.</p>
+                                </template>
+                                <template x-for="entry in activityLog" :key="'clog-' + entry.id">
+                                    <div class="py-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 hover:bg-slate-50/70 px-1 rounded">
+                                        <div class="min-w-0 flex items-center flex-wrap gap-1.5">
+                                            <span
+                                                :class="actionBadgeClass(entry.action)"
+                                                class="inline-block px-1.5 py-0.5 rounded font-semibold text-[10px] shrink-0"
+                                                x-text="actionLabel(entry.action)"
+                                            ></span>
+                                            <template x-if="entry.live_catalog_id">
+                                                <button
+                                                    type="button"
+                                                    @click="openCatalogById(entry.live_catalog_id)"
+                                                    class="font-mono font-semibold text-rose-700 hover:underline break-all text-left"
+                                                    x-text="entry.sku"
+                                                ></button>
+                                            </template>
+                                            <template x-if="!entry.live_catalog_id && entry.live_product_id">
+                                                <button
+                                                    type="button"
+                                                    @click="openProductById(entry.live_product_id)"
+                                                    class="font-mono font-semibold text-blue-700 hover:underline break-all text-left"
+                                                    x-text="entry.sku"
+                                                ></button>
+                                            </template>
+                                            <template x-if="!entry.live_catalog_id && !entry.live_product_id">
+                                                <span class="font-mono font-semibold text-slate-600 break-all" x-text="entry.sku"></span>
+                                            </template>
+                                            <span class="text-slate-500" x-text="entry.message"></span>
+                                        </div>
+                                        <div class="flex items-center gap-2 shrink-0 text-[11px]">
+                                            <span class="font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded" x-text="entry.username"></span>
+                                            <span class="text-slate-400 font-mono" x-text="formatDateTime(entry.created_at)"></span>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- Фиксированная панель-ограничитель на всю ширину для PDF-каталога -->
+                <div class="sticky top-16 z-20 w-full bg-white border-y border-slate-200 shadow-sm">
+                    <div class="w-full px-4 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-2 text-xs">
+                            <button
+                                type="button"
+                                @click="toggleCatalogSidebar()"
+                                :class="catalogSidebarOpen ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'"
+                                class="px-2.5 py-1.5 text-xs font-medium rounded-lg border flex items-center gap-1.5 relative transition shrink-0"
+                                :title="catalogSidebarOpen ? 'Скрыть панель разделов' : 'Показать панель разделов'"
+                            >
+                                <span>☰</span>
+                                <span class="hidden sm:inline">Разделы</span>
+                                <span
+                                    x-show="!catalogSidebarOpen && selectedSection"
+                                    class="w-2 h-2 rounded-full bg-rose-600 absolute -top-0.5 -right-0.5"
+                                ></span>
+                            </button>
+
+                            <span class="h-4 w-px bg-slate-200 hidden sm:inline-block"></span>
+
+                            <span class="font-medium text-slate-600" x-text="'Найдено: ' + totalCatalogs"></span>
+
+                            <template x-if="selectedSection">
+                                <span class="bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full font-medium" x-text="selectedSection"></span>
+                            </template>
+
+                            <button
+                                x-show="selectedSection || catalogSearchQuery"
+                                @click="resetCatalogFilters()"
+                                class="text-rose-600 hover:underline font-medium"
+                            >Сбросить всё</button>
+
+                            <span class="h-4 w-px bg-slate-200 hidden md:inline-block"></span>
+
+                            <!-- Кнопки-заглушки -->
+                            <button
+                                type="button"
+                                @click="fullCatalogModalOpen = true"
+                                class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium flex items-center gap-1.5 transition"
+                            >
+                                <span>📚</span>
+                                <span class="hidden sm:inline">Скачать полный каталог</span>
+                                <span class="sm:hidden">Полный</span>
+                            </button>
+                            <button
+                                type="button"
+                                @click="generatorModalOpen = true"
+                                class="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-medium flex items-center gap-1.5 transition"
+                            >
+                                <span>⚙️</span>
+                                <span class="hidden sm:inline">Генератор для клиента</span>
+                                <span class="sm:hidden">Генератор</span>
+                            </button>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <button
+                                x-show="canUpload"
+                                type="button"
+                                @click="syncCatalogsNow()"
+                                :disabled="catalogSyncing"
+                                class="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
+                            >
+                                <span :class="catalogSyncing ? 'animate-spin inline-block' : ''">↻</span>
+                                <span x-text="catalogSyncing ? 'Синхронизация...' : 'Синхронизировать'"></span>
+                            </button>
+
+                            <!-- Сортировка PDF -->
+                            <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
+                                <button
+                                    type="button"
+                                    @click="setCatalogSort('name')"
+                                    :class="catalogSort === 'name' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                    class="px-2.5 py-1 rounded-md transition"
+                                >По имени</button>
+                                <button
+                                    type="button"
+                                    @click="setCatalogSort('mtime')"
+                                    :class="catalogSort === 'mtime' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                    class="px-2.5 py-1 rounded-md transition"
+                                >По дате</button>
+                                <button
+                                    type="button"
+                                    @click="setCatalogSort('updated')"
+                                    :class="catalogSort === 'updated' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                    class="px-2.5 py-1 rounded-md transition"
+                                >Обновлённые</button>
+                            </div>
+
+                            <!-- Размер страницы -->
+                            <div class="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
+                                <button
+                                    type="button"
+                                    @click="setCatalogLimit(48)"
+                                    :class="catalogLimit === 48 ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                    class="px-2 py-1 rounded-md transition"
+                                >48</button>
+                                <button
+                                    type="button"
+                                    @click="setCatalogLimit(96)"
+                                    :class="catalogLimit === 96 ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
+                                    class="px-2 py-1 rounded-md transition"
+                                >96</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Рабочая область PDF-каталога -->
+                <div class="w-full px-4 lg:px-6 py-4 flex-1 flex flex-col gap-4">
+                    <div class="flex flex-col md:flex-row gap-4 items-start flex-1">
+                        <!-- Левый сайдбар разделов -->
+                        <aside
+                            x-show="catalogSidebarOpen"
+                            x-cloak
+                            class="w-full md:w-64 lg:w-72 shrink-0 md:sticky md:top-[8rem] md:max-h-[calc(100vh-9rem)] flex flex-col gap-3"
+                        >
+                            <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm flex flex-col min-h-0 flex-1">
+                                <div class="flex items-center justify-between mb-2.5 shrink-0">
+                                    <h2 class="font-bold text-xs uppercase tracking-wider text-slate-400">Разделы</h2>
+                                    <div class="flex items-center gap-2">
+                                        <button x-show="selectedSection" @click="selectSection('')" class="text-xs text-rose-600 hover:underline">Сбросить</button>
+                                        <button @click="toggleCatalogSidebar()" class="text-xs text-slate-400 hover:text-slate-700 px-1" title="Скрыть разделы">✕</button>
+                                    </div>
+                                </div>
+
+                                <div class="space-y-1 text-sm overflow-y-auto flex-1 min-h-0 max-h-72 md:max-h-none pr-1 thin-scroll">
+                                    <button
+                                        @click="selectSection('')"
+                                        :class="!selectedSection ? 'bg-rose-50 text-rose-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'"
+                                        class="w-full text-left px-3 py-1.5 rounded-lg flex justify-between items-center"
+                                    >
+                                        <span>Все разделы</span>
+                                        <span class="text-xs text-slate-400 shrink-0" x-text="catalogPdfStats.total_catalogs"></span>
+                                    </button>
+
+                                    <template x-for="sec in catalogSections" :key="sec.name">
+                                        <button
+                                            @click="selectSection(sec.name)"
+                                            :class="selectedSection === sec.name ? 'bg-rose-50 text-rose-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'"
+                                            class="w-full text-left px-3 py-1.5 rounded-lg flex justify-between items-center gap-2"
+                                        >
+                                            <span class="truncate" :title="sec.name" x-text="sec.name"></span>
+                                            <span class="text-xs text-slate-400 shrink-0" x-text="sec.count"></span>
+                                        </button>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <div class="bg-white px-3.5 py-2.5 rounded-xl border border-slate-200 shadow-sm shrink-0 space-y-1 text-xs text-slate-600">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="whitespace-nowrap">Серий: <strong class="font-semibold text-slate-900" x-text="catalogPdfStats.total_catalogs"></strong></span>
+                                    <span class="h-3.5 w-px bg-slate-200 shrink-0"></span>
+                                    <span class="whitespace-nowrap">Стр.: <strong class="font-semibold text-slate-900" x-text="catalogPdfStats.total_pages"></strong></span>
+                                    <span class="h-3.5 w-px bg-slate-200 shrink-0"></span>
+                                    <span class="whitespace-nowrap" x-text="catalogPdfStats.size_human || '0 Б'"></span>
+                                </div>
+                                <p x-show="!catalogPdfStats.pypdf_available" class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-1">
+                                    Для подсчёта страниц установите <code class="font-mono">pypdf</code> в venv.
+                                </p>
+                            </div>
+                        </aside>
+
+                        <!-- Правая часть: сетка PDF-карточек -->
+                        <main class="flex-1 min-w-0 w-full space-y-3">
+                            <div x-show="catalogLoading" class="text-center py-20 text-slate-400">Загрузка каталогов...</div>
+
+                            <div x-show="!catalogLoading && catalogItems.length === 0" class="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500 space-y-2">
+                                <p class="font-medium text-slate-700">PDF-каталоги не найдены.</p>
+                                <p class="text-xs text-slate-400">Поместите файлы вида <code class="bg-slate-100 px-1 rounded">(Раздел)_Серия.pdf</code> в папку <code class="bg-slate-100 px-1 rounded">catalogs/</code> на диске и нажмите «Синхронизировать».</p>
+                            </div>
+
+                            <div
+                                x-show="!catalogLoading && catalogItems.length > 0"
+                                class="grid gap-3.5"
+                                style="grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));"
+                            >
+                                <template x-for="cat in catalogItems" :key="cat.id">
+                                    <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md hover:border-rose-300 transition flex flex-col">
+                                        <!-- SVG-превью документа с именем серии -->
+                                        <div
+                                            @click="openCatalogPreview(cat)"
+                                            class="aspect-square bg-slate-50/70 relative cursor-pointer group overflow-hidden flex items-center justify-center border-b border-slate-200 p-4"
+                                        >
+                                            <div class="relative w-32 h-40 flex items-center justify-center group-hover:scale-105 transition-transform">
+                                                <svg viewBox="0 0 120 150" class="w-full h-full drop-shadow-sm" fill="none">
+                                                    <path d="M12 4h68l28 28v108a6 6 0 0 1-6 6H12a6 6 0 0 1-6-6V10a6 6 0 0 1 6-6Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="2.5"/>
+                                                    <path d="M80 4v22a6 6 0 0 0 6 6h22" fill="#e2e8f0" stroke="#cbd5e1" stroke-width="2.5" stroke-linejoin="round"/>
+                                                    <rect x="6" y="18" width="46" height="20" rx="4" fill="#e11d48"/>
+                                                    <text x="29" y="32" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">PDF</text>
+                                                    <line x1="20" y1="118" x2="94" y2="118" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>
+                                                    <line x1="20" y1="128" x2="72" y2="128" stroke="#e2e8f0" stroke-width="3" stroke-linecap="round"/>
+                                                </svg>
+                                                <div
+                                                    class="absolute inset-x-3 top-12 bottom-10 flex items-center justify-center text-center font-mono font-extrabold text-slate-800 leading-tight break-words px-1 select-none"
+                                                    :class="catalogCardCodeClass(cat.series)"
+                                                    x-text="cat.series"
+                                                ></div>
+                                            </div>
+
+                                            <!-- Верхние маркеры: страницы и размер -->
+                                            <div class="absolute top-2 left-2">
+                                                <span class="bg-slate-900/75 text-white text-[11px] px-2 py-0.5 rounded font-medium" x-text="formatPagesShort(cat.page_count)"></span>
+                                            </div>
+                                            <div class="absolute top-2 right-2">
+                                                <span class="bg-white/95 text-slate-700 border border-slate-200 text-[11px] px-2 py-0.5 rounded font-medium" x-text="cat.size_human"></span>
+                                            </div>
+
+                                            <!-- Нижние маркеры: дата изменения файла и статус обновления -->
+                                            <div class="absolute bottom-2 left-2">
+                                                <span class="bg-white/95 text-slate-600 border border-slate-200 text-[10px] px-2 py-0.5 rounded font-mono" x-text="formatDateOnly(cat.file_mtime)"></span>
+                                            </div>
+                                            <div x-show="cat.change_type === 'updated'" class="absolute bottom-2 right-2">
+                                                <span class="bg-blue-600 text-white text-[10px] px-1.5 py-0.5 rounded font-semibold">Обновлён</span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Инфо и действия -->
+                                        <div class="p-3 flex-1 flex flex-col justify-between">
+                                            <div>
+                                                <div class="text-[11px] text-slate-400 mb-0.5 truncate" :title="cat.section" x-text="cat.section"></div>
+                                                <div class="flex items-start justify-between gap-1">
+                                                    <h3 @click="openCatalogPreview(cat)" class="font-bold text-sm text-slate-900 cursor-pointer hover:text-rose-700 break-words leading-snug" x-text="cat.display_title"></h3>
+                                                    <button
+                                                        type="button"
+                                                        @click.stop="copySku(cat.display_title)"
+                                                        title="Скопировать название"
+                                                        class="text-slate-400 hover:text-rose-600 text-xs px-1 py-0.5 rounded hover:bg-slate-100 shrink-0"
+                                                        x-text="copiedSku === cat.display_title ? '✓' : '⧉'"
+                                                    ></button>
+                                                </div>
+                                            </div>
+
+                                            <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-1.5">
+                                                <button
+                                                    @click="toggleCatalogInCart(cat)"
+                                                    :class="isCatalogInCart(cat.id) ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-50 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border-slate-200'"
+                                                    class="flex-1 py-1.5 px-2 rounded-lg border text-xs font-semibold transition truncate"
+                                                    x-text="isCatalogInCart(cat.id) ? '✓ В корзине' : '+ В корзину'"
+                                                ></button>
+                                                <button
+                                                    x-show="canDelete"
+                                                    @click="confirmDeleteCatalog(cat)"
+                                                    title="Удалить PDF-каталог"
+                                                    class="py-1.5 px-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition shrink-0"
+                                                >🗑</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+
+                            <!-- Пагинация каталогов -->
+                            <div x-show="totalCatalogs > catalogLimit" class="pt-4 pb-6 flex items-center justify-center gap-3">
+                                <button @click="catalogPage--; fetchCatalogs(); window.scrollTo(0,0)" :disabled="catalogPage <= 1" class="px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm disabled:opacity-40 hover:bg-slate-50">← Назад</button>
+                                <span class="text-sm text-slate-600" x-text="'Страница ' + catalogPage + ' из ' + Math.ceil(totalCatalogs / catalogLimit)"></span>
+                                <button @click="catalogPage++; fetchCatalogs(); window.scrollTo(0,0)" :disabled="catalogPage >= Math.ceil(totalCatalogs / catalogLimit)" class="px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm disabled:opacity-40 hover:bg-slate-50">Вперед →</button>
+                            </div>
+                        </main>
+                    </div>
                 </div>
             </div>
         </div>
@@ -886,6 +1391,224 @@
         </div>
     </div>
 
+    <!-- ==================== МОДАЛЬНОЕ ОКНО ПРЕДПРОСМОТРА PDF ==================== -->
+    <div x-show="activeCatalog" x-cloak class="fixed inset-0 z-40 bg-slate-900/75 flex items-center justify-center p-2 lg:p-5" @click.self="closeCatalogPreview()">
+        <template x-if="activeCatalog">
+            <div class="bg-white rounded-2xl max-w-6xl w-full h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+                <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="bg-rose-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">PDF</span>
+                            <h2 class="text-lg font-bold text-slate-900 break-words" x-text="activeCatalog.display_title"></h2>
+                            <span x-show="activeCatalog.change_type === 'updated'" class="bg-blue-100 text-blue-800 text-[10px] font-semibold px-1.5 py-0.5 rounded">Обновлён</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
+                            <span x-text="activeCatalog.section"></span>
+                            <span>•</span>
+                            <span x-text="formatPagesShort(activeCatalog.page_count)"></span>
+                            <span>•</span>
+                            <span x-text="activeCatalog.size_human"></span>
+                            <span>•</span>
+                            <span class="font-mono" x-text="'изм. ' + formatDateTime(activeCatalog.file_mtime)"></span>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
+                        <a
+                            :href="catalogFileUrl(activeCatalog)"
+                            target="_blank"
+                            rel="noopener"
+                            class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+                        >↗ В новой вкладке</a>
+                        <a
+                            :href="catalogFileUrl(activeCatalog)"
+                            :download="activeCatalog.download_name || activeCatalog.filename"
+                            class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700"
+                        >⬇ Скачать</a>
+                        <button
+                            @click="toggleCatalogInCart(activeCatalog)"
+                            :class="isCatalogInCart(activeCatalog.id) ? 'bg-emerald-600 text-white' : 'bg-rose-600 hover:bg-rose-700 text-white'"
+                            class="px-3 py-1.5 rounded-lg text-xs font-semibold"
+                            x-text="isCatalogInCart(activeCatalog.id) ? '✓ В корзине' : '+ В корзину'"
+                        ></button>
+                        <button
+                            x-show="canDelete"
+                            @click="confirmDeleteCatalog(activeCatalog)"
+                            class="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold"
+                            title="Удалить PDF"
+                        >🗑</button>
+                        <button @click="closeCatalogPreview()" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">✕</button>
+                    </div>
+                </div>
+                <iframe
+                    :src="catalogFileUrl(activeCatalog) + '#view=FitH'"
+                    class="w-full flex-1 border-0 bg-slate-200"
+                    :title="activeCatalog.display_title"
+                ></iframe>
+            </div>
+        </template>
+    </div>
+
+    <!-- ==================== ВЫЕЗЖАЮЩАЯ КОРЗИНА PDF-КАТАЛОГОВ ==================== -->
+    <div x-show="catalogCartOpen" x-cloak class="fixed inset-0 z-40 bg-slate-900/50 flex justify-end" @click.self="catalogCartOpen = false">
+        <div class="bg-white w-full max-w-md h-full flex flex-col shadow-2xl">
+            <div class="p-5 border-b border-slate-200 flex items-center justify-between">
+                <h2 class="font-bold text-lg">Корзина PDF (<span x-text="catalogCart.length"></span>)</h2>
+                <button @click="catalogCartOpen = false" class="text-slate-400 hover:text-slate-700 text-xl">✕</button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-5 space-y-2 thin-scroll">
+                <div x-show="catalogCart.length === 0" class="text-center text-slate-400 py-12 text-sm">
+                    Корзина каталогов пуста. Добавьте нужные серии PDF из вкладки «Каталог».
+                </div>
+
+                <template x-for="item in catalogCart" :key="item.catalog_id">
+                    <div class="flex items-center justify-between bg-slate-50 p-2.5 rounded-lg border border-slate-200 text-xs gap-2">
+                        <div class="min-w-0">
+                            <div class="font-bold text-slate-800 break-words" x-text="item.display_title || ('Серия ' + item.series)"></div>
+                            <div class="text-slate-500 truncate" x-text="item.section"></div>
+                            <div class="text-[11px] text-slate-400 mt-0.5" x-text="formatPagesShort(item.page_count) + ' • ' + (item.size_human || formatBytes(item.file_size))"></div>
+                        </div>
+                        <button @click="removeFromCatalogCart(item.catalog_id)" class="text-red-500 hover:text-red-700 px-2 py-1 shrink-0">Удалить</button>
+                    </div>
+                </template>
+            </div>
+
+            <div x-show="catalogCart.length > 0" class="p-5 border-t border-slate-200 bg-slate-50 space-y-4">
+                <div class="flex items-center justify-between text-xs text-slate-600 bg-white border border-slate-200 rounded-lg px-3 py-2">
+                    <span>Файлов: <strong class="text-slate-900" x-text="catalogCart.length"></strong></span>
+                    <span>Стр.: <strong class="text-slate-900" x-text="catalogCartTotalPages()"></strong></span>
+                    <span>Объём: <strong class="text-slate-900" x-text="formatBytes(catalogCartTotalSize())"></strong></span>
+                </div>
+
+                <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input type="checkbox" x-model="groupCatalogBySection" class="rounded text-rose-600">
+                    <span>Разложить внутри архива по папкам разделов</span>
+                </label>
+
+                <div class="flex gap-2">
+                    <button @click="clearCatalogCart()" class="px-4 py-2.5 border border-slate-300 bg-white text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-100">Очистить</button>
+                    <button @click="downloadCatalogCart()" :disabled="catalogExporting" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-bold shadow-sm disabled:opacity-50">
+                        <span x-text="catalogExporting ? 'Формирование ZIP...' : '⬇ Скачать ZIP-архив'"></span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== МОДАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ УДАЛЕНИЯ PDF ==================== -->
+    <div x-show="catalogToDelete" x-cloak class="fixed inset-0 z-[60] bg-slate-900/70 flex items-center justify-center p-4" @click.self="catalogToDelete = null">
+        <template x-if="catalogToDelete">
+            <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                <h3 class="text-lg font-bold text-slate-900">Удалить PDF-каталог?</h3>
+                <p class="text-sm text-slate-600">
+                    Будет удалён файл <span class="font-mono font-bold text-slate-900" x-text="catalogToDelete.download_name || catalogToDelete.filename"></span>
+                    (<span x-text="catalogToDelete.display_title"></span>) с диска и из базы. Это действие нельзя отменить.
+                </p>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button
+                        @click="catalogToDelete = null"
+                        :disabled="deletingCatalog"
+                        class="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-sm font-medium text-slate-700"
+                    >Отмена</button>
+                    <button
+                        @click="deleteCatalog()"
+                        :disabled="deletingCatalog"
+                        class="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-sm font-semibold disabled:opacity-50"
+                        x-text="deletingCatalog ? 'Удаление...' : 'Да, удалить'"
+                    ></button>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- ==================== МОДАЛЬНОЕ ОКНО ОТЧЁТА СИНХРОНИЗАЦИИ PDF ==================== -->
+    <div x-show="catalogSyncReport" x-cloak class="fixed inset-0 z-[60] bg-slate-900/70 flex items-center justify-center p-4" @click.self="catalogSyncReport = null">
+        <template x-if="catalogSyncReport">
+            <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
+                <div class="flex items-center justify-between shrink-0">
+                    <h3 class="text-lg font-bold text-slate-900">Отчёт о синхронизации PDF</h3>
+                    <button @click="catalogSyncReport = null" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">✕</button>
+                </div>
+                <div class="overflow-y-auto space-y-3 text-xs thin-scroll pr-1">
+                    <div class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-700 flex flex-wrap gap-x-4 gap-y-1">
+                        <span>Всего в каталоге: <strong x-text="catalogSyncReport.total ?? 0"></strong></span>
+                        <span>Добавлено: <strong class="text-emerald-700" x-text="catalogSyncReport.added?.length || 0"></strong></span>
+                        <span>Обновлено: <strong class="text-blue-700" x-text="catalogSyncReport.updated?.length || 0"></strong></span>
+                        <span>Удалено: <strong class="text-red-700" x-text="catalogSyncReport.removed?.length || 0"></strong></span>
+                    </div>
+
+                    <div x-show="!catalogSyncReport.pypdf_available" class="bg-amber-50 border border-amber-200 rounded-lg p-3 text-amber-900">
+                        Библиотека <code class="font-mono font-semibold">pypdf</code> не установлена — страницы пока не подсчитываются. Установите её в venv сервера командой <code class="font-mono">pip install pypdf</code> и повторите синхронизацию.
+                    </div>
+
+                    <div x-show="catalogSyncReport.added?.length > 0" class="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+                        <div class="font-bold text-emerald-800 mb-1">Добавлено</div>
+                        <ul class="list-disc pl-4 text-emerald-700 space-y-0.5"><template x-for="x in catalogSyncReport.added"><li x-text="x"></li></template></ul>
+                    </div>
+
+                    <div x-show="catalogSyncReport.updated?.length > 0" class="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                        <div class="font-bold text-blue-800 mb-1">Обновлено</div>
+                        <ul class="list-disc pl-4 text-blue-700 space-y-0.5"><template x-for="x in catalogSyncReport.updated"><li x-text="x"></li></template></ul>
+                    </div>
+
+                    <div x-show="catalogSyncReport.removed?.length > 0" class="bg-slate-100 border border-slate-300 rounded-lg p-3">
+                        <div class="font-bold text-slate-800 mb-1">Удалено (файла нет на диске)</div>
+                        <ul class="list-disc pl-4 text-slate-700 space-y-0.5"><template x-for="x in catalogSyncReport.removed"><li x-text="x"></li></template></ul>
+                    </div>
+
+                    <div x-show="catalogSyncReport.invalid?.length > 0" class="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                        <div class="font-bold text-amber-900 mb-1">Неверный формат имени (пропущены)</div>
+                        <ul class="list-disc pl-4 text-amber-800 space-y-0.5"><template x-for="x in catalogSyncReport.invalid"><li x-text="x"></li></template></ul>
+                    </div>
+
+                    <div x-show="catalogSyncReport.errors?.length > 0" class="bg-red-50 border border-red-200 rounded-lg p-3">
+                        <div class="font-bold text-red-800 mb-1">Ошибки и замечания</div>
+                        <ul class="list-disc pl-4 text-red-700 space-y-0.5"><template x-for="x in catalogSyncReport.errors"><li x-text="x"></li></template></ul>
+                    </div>
+
+                    <p x-show="!(catalogSyncReport.added?.length || catalogSyncReport.updated?.length || catalogSyncReport.removed?.length || catalogSyncReport.invalid?.length || catalogSyncReport.errors?.length)" class="text-center text-slate-500 py-2">
+                        Изменений в папке каталогов не обнаружено.
+                    </p>
+                </div>
+                <div class="flex justify-end shrink-0">
+                    <button @click="catalogSyncReport = null" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium">Закрыть</button>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- ==================== ЗАГЛУШКА: СКАЧАТЬ ПОЛНЫЙ КАТАЛОГ ==================== -->
+    <div x-show="fullCatalogModalOpen" x-cloak class="fixed inset-0 z-[60] bg-slate-900/70 flex items-center justify-center p-4" @click.self="fullCatalogModalOpen = false">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold text-slate-900">📚 Скачать полный каталог</h3>
+                <button @click="fullCatalogModalOpen = false" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">✕</button>
+            </div>
+            <p class="text-sm text-slate-600">
+                Раздел в разработке. Здесь будет прямое скачивание единого полного PDF-каталога со всеми сериями, обложкой и оглавлением.
+            </p>
+            <div class="flex justify-end">
+                <button @click="fullCatalogModalOpen = false" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium">Понятно</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== ЗАГЛУШКА: ГЕНЕРАТОР ДЛЯ КЛИЕНТА ==================== -->
+    <div x-show="generatorModalOpen" x-cloak class="fixed inset-0 z-[60] bg-slate-900/70 flex items-center justify-center p-4" @click.self="generatorModalOpen = false">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-bold text-slate-900">⚙️ Генератор для клиента</h3>
+                <button @click="generatorModalOpen = false" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">✕</button>
+            </div>
+            <p class="text-sm text-slate-600">
+                Раздел в разработке. Здесь можно будет выбрать нужные серии или вставить список артикулов, чтобы автоматически собрать персональный PDF-каталог для клиента.
+            </p>
+            <div class="flex justify-end">
+                <button @click="generatorModalOpen = false" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium">Понятно</button>
+            </div>
+        </div>
+    </div>
+
     <!-- ==================== ОКНО ВХОДА ==================== -->
     <div x-show="authChecked && !currentUser" x-cloak class="fixed inset-0 z-[70] bg-slate-900/80 flex items-center justify-center p-4">
         <form @submit.prevent="submitLogin()" class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
@@ -910,12 +1633,25 @@
 
     <script>
         function catalogApp() {
+            const urlTab = new URLSearchParams(window.location.search).get('tab');
+            const savedTab = localStorage.getItem('active_tab');
+            const initialTab = (urlTab === 'catalog' || urlTab === 'photos')
+                ? urlTab
+                : (savedTab === 'catalog' ? 'catalog' : 'photos');
+
             const savedSidebar = localStorage.getItem('sidebar_open');
             const defaultSidebar = savedSidebar === null ? (window.innerWidth >= 768) : (savedSidebar === 'true');
+            const savedCatSidebar = localStorage.getItem('catalog_sidebar_open');
+            const defaultCatSidebar = savedCatSidebar === null ? (window.innerWidth >= 768) : (savedCatSidebar === 'true');
             const savedLimit = parseInt(localStorage.getItem('catalog_limit') || '48', 10);
+            const savedPdfLimit = parseInt(localStorage.getItem('pdf_catalog_limit') || '48', 10);
             const savedTopMode = localStorage.getItem('top_panel_mode');
 
             return {
+                activeTab: initialTab,
+                journalFilter: initialTab === 'catalog' ? 'catalog' : 'photo',
+                _photosLoaded: false,
+                _catalogsLoaded: false,
                 authChecked: false,
                 currentUser: null,
                 canUpload: false,
@@ -954,10 +1690,45 @@
                 recentMedia: [],
                 activityLog: [],
                 carouselDragging: false,
+                _carouselRef: 'recentCarousel',
                 _carouselStartX: 0,
                 _carouselStartScroll: 0,
                 _carouselMoved: false,
                 _carouselListenersBound: false,
+
+                // Состояние вкладки Каталог (PDF)
+                catalogItems: [],
+                totalCatalogs: 0,
+                catalogPage: 1,
+                catalogLimit: (savedPdfLimit === 96 ? 96 : 48),
+                catalogSort: 'name',
+                catalogSearchQuery: '',
+                selectedSection: '',
+                catalogSections: [],
+                catalogPdfStats: {
+                    total_catalogs: 0,
+                    total_pages: 0,
+                    total_size: 0,
+                    size_human: '0 Б',
+                    unknown_pages_count: 0,
+                    pypdf_available: true
+                },
+                catalogLoading: false,
+                catalogSidebarOpen: defaultCatSidebar,
+                recentCatalogs: [],
+                activeCatalog: null,
+                catalogToDelete: null,
+                deletingCatalog: false,
+                catalogSyncing: false,
+                catalogSyncReport: null,
+                fullCatalogModalOpen: false,
+                generatorModalOpen: false,
+
+                // Отдельная корзина PDF
+                catalogCart: JSON.parse(localStorage.getItem('catalog_cart') || '[]'),
+                catalogCartOpen: false,
+                groupCatalogBySection: true,
+                catalogExporting: false,
 
                 // Корзина
                 cart: JSON.parse(localStorage.getItem('media_cart') || '[]'),
@@ -1048,12 +1819,51 @@
                 },
 
                 handleEscape() {
+                    if (this.catalogSyncReport) { this.catalogSyncReport = null; return; }
+                    if (this.fullCatalogModalOpen) { this.fullCatalogModalOpen = false; return; }
+                    if (this.generatorModalOpen) { this.generatorModalOpen = false; return; }
+                    if (this.catalogToDelete) { this.catalogToDelete = null; return; }
                     if (this.angleToDelete) { this.angleToDelete = null; return; }
                     if (this.productToDelete) { this.productToDelete = null; return; }
                     if (this.listModalOpen) { this.listModalOpen = false; return; }
                     if (this.renameOpen) { this.renameOpen = false; this.renameError = ''; return; }
+                    if (this.activeCatalog) { this.closeCatalogPreview(); return; }
                     if (this.activeProduct) { this.closeModal(); return; }
+                    if (this.catalogCartOpen) { this.catalogCartOpen = false; return; }
                     if (this.cartOpen) { this.cartOpen = false; return; }
+                },
+
+                async switchTab(tab) {
+                    if (tab !== 'photos' && tab !== 'catalog') return;
+                    if (this.activeTab === tab) return;
+                    this.activeTab = tab;
+                    localStorage.setItem('active_tab', tab);
+                    const url = new URL(window.location.href);
+                    if (tab === 'catalog') url.searchParams.set('tab', 'catalog');
+                    else url.searchParams.delete('tab');
+                    window.history.replaceState({}, '', url);
+
+                    this.journalFilter = tab === 'catalog' ? 'catalog' : 'photo';
+                    if (this.currentUser && !this.isUploadPage) {
+                        if (tab === 'catalog' && !this._catalogsLoaded) {
+                            await this.loadPdfCatalogData();
+                        } else if (tab === 'photos' && !this._photosLoaded) {
+                            await this.loadPhotosData();
+                        } else {
+                            this.fetchActivityLog();
+                        }
+                    }
+                },
+
+                toggleCatalogSidebar() {
+                    this.catalogSidebarOpen = !this.catalogSidebarOpen;
+                    localStorage.setItem('catalog_sidebar_open', String(this.catalogSidebarOpen));
+                },
+
+                setJournalFilter(mode) {
+                    if (this.journalFilter === mode) return;
+                    this.journalFilter = mode;
+                    this.fetchActivityLog();
                 },
 
                 toggleSidebar() {
@@ -1064,7 +1874,10 @@
                 setTopPanelMode(mode) {
                     this.topPanelMode = mode;
                     localStorage.setItem('top_panel_mode', mode);
-                    if (mode === 'recent') this.fetchRecentMedia();
+                    if (mode === 'recent') {
+                        if (this.activeTab === 'catalog') this.fetchRecentCatalogs();
+                        else this.fetchRecentMedia();
+                    }
                     if (mode === 'log') this.fetchActivityLog();
                 },
 
@@ -1104,19 +1917,49 @@
                     this.productToDelete = null;
                     this.angleToDelete = null;
                     this.renameOpen = false;
+                    this.catalogItems = [];
+                    this.totalCatalogs = 0;
+                    this.catalogSections = [];
+                    this.recentCatalogs = [];
+                    this.activeCatalog = null;
+                    this.catalogToDelete = null;
+                    this.catalogSyncReport = null;
+                    this._photosLoaded = false;
+                    this._catalogsLoaded = false;
+                },
+
+                async loadPhotosData() {
+                    this._photosLoaded = true;
+                    await Promise.all([
+                        this.fetchCategories(),
+                        this.fetchProducts(),
+                        this.fetchRecentMedia(),
+                        this.fetchActivityLog(),
+                        this.validateCart()
+                    ]);
+                },
+
+                async loadPdfCatalogData() {
+                    this._catalogsLoaded = true;
+                    await Promise.all([
+                        this.fetchCatalogSections(),
+                        this.fetchCatalogs(),
+                        this.fetchRecentCatalogs(),
+                        this.fetchActivityLog(),
+                        this.validateCatalogCart()
+                    ]);
                 },
 
                 async loadCatalogData() {
-                    const tasks = [this.fetchCategories()];
-                    if (!this.isUploadPage) {
-                        tasks.push(
-                            this.fetchProducts(),
-                            this.fetchRecentMedia(),
-                            this.fetchActivityLog(),
-                            this.validateCart()
-                        );
+                    if (this.isUploadPage) {
+                        await this.fetchCategories();
+                        return;
                     }
-                    await Promise.all(tasks);
+                    if (this.activeTab === 'catalog') {
+                        await this.loadPdfCatalogData();
+                    } else {
+                        await this.loadPhotosData();
+                    }
                 },
 
                 bindCarouselDragListeners() {
@@ -1124,7 +1967,7 @@
                     this._carouselListenersBound = true;
                     window.addEventListener('mousemove', (e) => {
                         if (!this.carouselDragging) return;
-                        const el = this.$refs.recentCarousel;
+                        const el = this.$refs[this._carouselRef];
                         if (!el) return;
                         const dx = e.clientX - this._carouselStartX;
                         if (Math.abs(dx) > 5) this._carouselMoved = true;
@@ -1139,18 +1982,19 @@
                     });
                 },
 
-                onCarouselMouseDown(e) {
+                onCarouselMouseDown(e, refName = 'recentCarousel') {
                     if (e.button !== 0) return;
-                    const el = this.$refs.recentCarousel;
+                    const el = this.$refs[refName];
                     if (!el || el.scrollWidth <= el.clientWidth) return;
+                    this._carouselRef = refName;
                     this.carouselDragging = true;
                     this._carouselMoved = false;
                     this._carouselStartX = e.clientX;
                     this._carouselStartScroll = el.scrollLeft;
                 },
 
-                onCarouselWheel(e) {
-                    const el = this.$refs.recentCarousel;
+                onCarouselWheel(e, refName = 'recentCarousel') {
+                    const el = this.$refs[refName];
                     if (!el || el.scrollWidth <= el.clientWidth) return;
                     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
                         e.preventDefault();
@@ -1161,8 +2005,8 @@
                     }
                 },
 
-                scrollCarousel(dir) {
-                    const el = this.$refs.recentCarousel;
+                scrollCarousel(dir, refName = 'recentCarousel') {
+                    const el = this.$refs[refName];
                     if (!el) return;
                     const step = Math.max(320, Math.round(el.clientWidth * 0.7));
                     el.scrollBy({ left: dir * step, behavior: 'smooth' });
@@ -1174,6 +2018,14 @@
                         return;
                     }
                     this.openModal(item);
+                },
+
+                onRecentCatalogClick(cat) {
+                    if (this._carouselMoved) {
+                        this._carouselMoved = false;
+                        return;
+                    }
+                    this.openCatalogPreview(cat);
                 },
 
                 async init() {
@@ -1290,7 +2142,8 @@
 
                 async fetchActivityLog() {
                     try {
-                        const res = await fetch('/api/activity-log?limit=150');
+                        const et = this.journalFilter || 'all';
+                        const res = await fetch(`/api/activity-log?limit=150&entity_type=${encodeURIComponent(et)}`);
                         if (res.status === 401) { this.handleUnauthorized(); return; }
                         if (res.ok) {
                             const data = await res.json();
@@ -1298,6 +2151,308 @@
                         }
                     } catch {
                         // не мешаем работе каталога при кратковременном сбое
+                    }
+                },
+
+                // ---- Методы вкладки Каталог (PDF) ----
+                catalogFileUrl(cat) {
+                    if (!cat || !cat.filename) return '';
+                    return '/storage/catalogs/' + encodeURIComponent(cat.filename) + '?v=' + (cat.version || 0);
+                },
+
+                formatDateOnly(ts) {
+                    if (!ts) return '';
+                    const d = new Date(ts * 1000);
+                    const pad = n => String(n).padStart(2, '0');
+                    return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+                },
+
+                formatPagesShort(pages) {
+                    return (pages === null || pages === undefined) ? '— стр.' : `${pages} стр.`;
+                },
+
+                formatBytes(numBytes) {
+                    const size = Number(numBytes || 0);
+                    if (size < 1024) return `${size} Б`;
+                    if (size < 1024 * 1024) {
+                        const kb = size / 1024;
+                        return kb >= 100 ? `${kb.toFixed(0)} КБ` : `${kb.toFixed(1)} КБ`;
+                    }
+                    const mb = size / (1024 * 1024);
+                    if (mb < 1024) return mb < 100 ? `${mb.toFixed(1)} МБ` : `${mb.toFixed(0)} МБ`;
+                    return `${(mb / 1024).toFixed(2)} ГБ`;
+                },
+
+                catalogCardCodeClass(series) {
+                    const len = String(series || '').length;
+                    if (len <= 3) return 'text-xl';
+                    if (len <= 5) return 'text-base';
+                    if (len <= 8) return 'text-sm';
+                    if (len <= 12) return 'text-xs';
+                    return 'text-[10px]';
+                },
+
+                catalogMiniCodeClass(series) {
+                    const len = String(series || '').length;
+                    if (len <= 3) return 'text-xs';
+                    if (len <= 6) return 'text-[10px]';
+                    return 'text-[8px]';
+                },
+
+                async fetchCatalogSections() {
+                    try {
+                        const res = await fetch('/api/catalogs/sections');
+                        if (res.status === 401) { this.handleUnauthorized(); return; }
+                        if (!res.ok) return;
+                        const data = await res.json();
+                        this.catalogSections = data.sections || [];
+                        if (data.stats) this.catalogPdfStats = data.stats;
+                    } catch {
+                        // игнорируем кратковременный сбой
+                    }
+                },
+
+                async fetchCatalogs() {
+                    this.catalogLoading = true;
+                    try {
+                        const params = new URLSearchParams({
+                            q: this.catalogSearchQuery,
+                            section: this.selectedSection,
+                            sort: this.catalogSort,
+                            page: this.catalogPage,
+                            limit: this.catalogLimit
+                        });
+                        const res = await fetch('/api/catalogs?' + params.toString());
+                        if (res.status === 401) { this.handleUnauthorized(); return; }
+                        if (!res.ok) throw new Error('HTTP ' + res.status);
+                        const data = await res.json();
+                        this.catalogItems = data.items || [];
+                        this.totalCatalogs = data.total || 0;
+                    } catch (e) {
+                        alert('Ошибка загрузки PDF-каталогов: ' + e.message);
+                    } finally {
+                        this.catalogLoading = false;
+                    }
+                },
+
+                async fetchRecentCatalogs() {
+                    try {
+                        const res = await fetch('/api/catalogs/recent?limit=50');
+                        if (res.status === 401) { this.handleUnauthorized(); return; }
+                        if (res.ok) {
+                            const data = await res.json();
+                            this.recentCatalogs = data.items || [];
+                        }
+                    } catch {
+                        // игнорируем
+                    }
+                },
+
+                async refreshCatalogTopPanel() {
+                    await Promise.all([
+                        this.fetchCatalogSections(),
+                        this.fetchRecentCatalogs(),
+                        this.fetchCatalogs(),
+                        this.fetchActivityLog()
+                    ]);
+                },
+
+                selectSection(name) {
+                    this.selectedSection = name;
+                    this.catalogPage = 1;
+                    this.fetchCatalogs();
+                },
+
+                resetCatalogFilters() {
+                    this.catalogSearchQuery = '';
+                    this.selectedSection = '';
+                    this.catalogPage = 1;
+                    this.fetchCatalogs();
+                },
+
+                setCatalogSort(mode) {
+                    if (this.catalogSort === mode) return;
+                    this.catalogSort = mode;
+                    this.catalogPage = 1;
+                    this.fetchCatalogs();
+                },
+
+                setCatalogLimit(val) {
+                    if (this.catalogLimit === val) return;
+                    this.catalogLimit = val;
+                    localStorage.setItem('pdf_catalog_limit', String(val));
+                    this.catalogPage = 1;
+                    this.fetchCatalogs();
+                },
+
+                openCatalogPreview(cat) {
+                    this.activeCatalog = cat;
+                },
+
+                closeCatalogPreview() {
+                    this.activeCatalog = null;
+                },
+
+                async openCatalogById(catalogId) {
+                    try {
+                        const res = await fetch(`/api/catalogs/${catalogId}`);
+                        if (res.status === 401) { this.handleUnauthorized(); return; }
+                        if (!res.ok) throw new Error('PDF-каталог не найден');
+                        const cat = await res.json();
+                        this.openCatalogPreview(cat);
+                    } catch (e) {
+                        alert(e.message);
+                    }
+                },
+
+                async syncCatalogsNow() {
+                    this.catalogSyncing = true;
+                    try {
+                        const res = await fetch('/api/catalogs/sync', { method: 'POST' });
+                        if (res.status === 401) { this.handleUnauthorized(); return; }
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+                        this.catalogSyncReport = data;
+                        await Promise.all([
+                            this.fetchCatalogSections(),
+                            this.fetchCatalogs(),
+                            this.fetchRecentCatalogs(),
+                            this.fetchActivityLog(),
+                            this.validateCatalogCart()
+                        ]);
+                    } catch (e) {
+                        alert('Ошибка синхронизации PDF: ' + e.message);
+                    } finally {
+                        this.catalogSyncing = false;
+                    }
+                },
+
+                confirmDeleteCatalog(cat) {
+                    this.catalogToDelete = cat;
+                },
+
+                async deleteCatalog() {
+                    if (!this.catalogToDelete) return;
+                    this.deletingCatalog = true;
+                    const target = this.catalogToDelete;
+                    try {
+                        const res = await fetch(`/api/catalogs/${target.id}`, { method: 'DELETE' });
+                        if (res.status === 401) { this.handleUnauthorized(); return; }
+                        if (!res.ok) {
+                            const err = await res.json().catch(() => ({}));
+                            throw new Error(err.detail || 'Ошибка удаления PDF');
+                        }
+                        this.catalogCart = this.catalogCart.filter(i => i.catalog_id !== target.id);
+                        this.saveCatalogCart();
+                        if (this.activeCatalog && this.activeCatalog.id === target.id) {
+                            this.closeCatalogPreview();
+                        }
+                        this.catalogToDelete = null;
+                        this.showToast(`Удалён: ${target.display_title}`);
+                        await Promise.all([
+                            this.fetchCatalogSections(),
+                            this.fetchCatalogs(),
+                            this.fetchRecentCatalogs(),
+                            this.fetchActivityLog()
+                        ]);
+                    } catch (e) {
+                        alert('Не удалось удалить PDF: ' + e.message);
+                    } finally {
+                        this.deletingCatalog = false;
+                    }
+                },
+
+                // Отдельная корзина PDF
+                saveCatalogCart() {
+                    localStorage.setItem('catalog_cart', JSON.stringify(this.catalogCart));
+                },
+                isCatalogInCart(catalogId) {
+                    return this.catalogCart.some(i => i.catalog_id === catalogId);
+                },
+                toggleCatalogInCart(cat) {
+                    if (this.isCatalogInCart(cat.id)) {
+                        this.catalogCart = this.catalogCart.filter(i => i.catalog_id !== cat.id);
+                    } else {
+                        this.catalogCart.push({
+                            catalog_id: cat.id,
+                            series: cat.series,
+                            section: cat.section,
+                            display_title: cat.display_title,
+                            download_name: cat.download_name,
+                            file_size: cat.file_size,
+                            size_human: cat.size_human,
+                            page_count: cat.page_count,
+                            file_mtime: cat.file_mtime
+                        });
+                    }
+                    this.saveCatalogCart();
+                },
+                removeFromCatalogCart(catalogId) {
+                    this.catalogCart = this.catalogCart.filter(i => i.catalog_id !== catalogId);
+                    this.saveCatalogCart();
+                },
+                clearCatalogCart() {
+                    this.catalogCart = [];
+                    this.saveCatalogCart();
+                },
+                catalogCartTotalPages() {
+                    return this.catalogCart.reduce((acc, i) => acc + Number(i.page_count || 0), 0);
+                },
+                catalogCartTotalSize() {
+                    return this.catalogCart.reduce((acc, i) => acc + Number(i.file_size || 0), 0);
+                },
+                async validateCatalogCart() {
+                    if (!this.catalogCart.length) return;
+                    try {
+                        const res = await fetch('/api/catalogs/cart/validate', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ catalog_ids: this.catalogCart.map(i => i.catalog_id) })
+                        });
+                        if (res.status === 401) { this.handleUnauthorized(); return; }
+                        if (!res.ok) return;
+                        const data = await res.json();
+                        if (Array.isArray(data.items)) {
+                            const prevLen = this.catalogCart.length;
+                            this.catalogCart = data.items;
+                            this.saveCatalogCart();
+                            if (data.items.length < prevLen) {
+                                this.showToast(`Корзина PDF очищена от удалённых файлов (${prevLen - data.items.length})`);
+                            }
+                        }
+                    } catch {
+                        // игнорируем
+                    }
+                },
+                async downloadCatalogCart() {
+                    this.catalogExporting = true;
+                    try {
+                        const check = await fetch('/api/me');
+                        if (check.status === 401) { this.handleUnauthorized(); return; }
+                        if (!check.ok) throw new Error('HTTP ' + check.status);
+
+                        const form = document.createElement('form');
+                        form.method = 'POST';
+                        form.action = '/api/catalogs/export/download';
+                        form.style.display = 'none';
+                        const fields = {
+                            catalog_ids: JSON.stringify(this.catalogCart.map(i => i.catalog_id)),
+                            group_by_section: this.groupCatalogBySection ? 'true' : 'false'
+                        };
+                        for (const [k, v] of Object.entries(fields)) {
+                            const input = document.createElement('input');
+                            input.type = 'hidden';
+                            input.name = k;
+                            input.value = v;
+                            form.appendChild(input);
+                        }
+                        document.body.appendChild(form);
+                        form.submit();
+                        form.remove();
+                    } catch (e) {
+                        alert('Не удалось скачать архив PDF: ' + e.message);
+                    } finally {
+                        setTimeout(() => { this.catalogExporting = false; }, 1200);
                     }
                 },
 
@@ -1653,7 +2808,10 @@
                         renamed: 'Переименовано',
                         reordered: 'Порядок',
                         angle_deleted: 'Удалён ракурс',
-                        deleted: 'Удалена серия'
+                        deleted: 'Удалена серия',
+                        catalog_added: 'Добавлен PDF',
+                        catalog_updated: 'Обновлён PDF',
+                        catalog_deleted: 'Удалён PDF'
                     };
                     return map[action] || action;
                 },
@@ -1664,7 +2822,10 @@
                         renamed: 'bg-violet-100 text-violet-800',
                         reordered: 'bg-slate-200 text-slate-700',
                         angle_deleted: 'bg-amber-100 text-amber-800',
-                        deleted: 'bg-red-100 text-red-800'
+                        deleted: 'bg-red-100 text-red-800',
+                        catalog_added: 'bg-emerald-100 text-emerald-800',
+                        catalog_updated: 'bg-sky-100 text-sky-800',
+                        catalog_deleted: 'bg-rose-100 text-rose-800'
                     };
                     return map[action] || 'bg-slate-100 text-slate-700';
                 },
