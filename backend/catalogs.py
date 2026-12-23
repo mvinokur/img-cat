@@ -83,6 +83,50 @@ def parse_catalog_filename(filename: str) -> dict | None:
     }
 
 
+_PT_TO_MM = 25.4 / 72.0
+_SPREAD_MIN_WIDTH_MM = 350.0  # A4 альб. = 297 мм, разворот 2×A4 = 420 мм
+
+
+def _get_logical_page_count_for_sheet(page) -> int:
+    """Считает лист за 2 стр., если это горизонтальный разворот (ширина >= 350 мм)."""
+    width_pt = None
+    height_pt = None
+
+    for box_attr in ("trimbox", "cropbox", "mediabox"):
+        try:
+            box = getattr(page, box_attr, None)
+            if box is not None:
+                w = abs(float(box.width))
+                h = abs(float(box.height))
+                if w > 0 and h > 0:
+                    width_pt, height_pt = w, h
+                    break
+        except Exception:
+            continue
+
+    if width_pt is None or height_pt is None:
+        return 1
+
+    try:
+        rotation = int(page.rotation or 0) % 360
+    except Exception:
+        rotation = 0
+    if rotation in (90, 270):
+        width_pt, height_pt = height_pt, width_pt
+
+    try:
+        user_unit = float(getattr(page, "user_unit", 1) or 1)
+    except Exception:
+        user_unit = 1.0
+
+    width_mm = width_pt * user_unit * _PT_TO_MM
+    height_mm = height_pt * user_unit * _PT_TO_MM
+
+    if width_mm > height_mm and width_mm >= _SPREAD_MIN_WIDTH_MM:
+        return 2
+    return 1
+
+
 def _count_pdf_pages(full_path: str) -> tuple[int | None, str | None]:
     if not PYPDF_AVAILABLE or PdfReader is None:
         return None, None
@@ -93,7 +137,13 @@ def _count_pdf_pages(full_path: str) -> tuple[int | None, str | None]:
                 reader.decrypt("")
             except Exception:
                 return None, "PDF защищён паролем"
-        return len(reader.pages), None
+        total_pages = 0
+        for page in reader.pages:
+            try:
+                total_pages += _get_logical_page_count_for_sheet(page)
+            except Exception:
+                total_pages += 1
+        return total_pages, None
     except Exception as e:
         return None, f"не удалось прочитать страницы ({e})"
 
@@ -108,6 +158,18 @@ def _serialize_catalog_row(row) -> dict:
 
 def is_pypdf_available() -> bool:
     return PYPDF_AVAILABLE
+
+
+def _ensure_readable_mode(path: str, st: os.stat_result | None = None, is_dir: bool = False) -> None:
+    """Выставляет права 0755 для папки и 0644 для PDF, если Nginx (www-data) не хватает чтения."""
+    try:
+        mode = (st if st is not None else os.stat(path)).st_mode
+        required = 0o555 if is_dir else 0o444
+        target = 0o755 if is_dir else 0o644
+        if (mode & required) != required:
+            os.chmod(path, target)
+    except OSError:
+        pass
 
 
 def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
@@ -131,6 +193,7 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
             return {"skipped_cooldown": True, "pypdf_available": PYPDF_AVAILABLE}
 
         os.makedirs(CATALOGS_DIR, exist_ok=True)
+        _ensure_readable_mode(CATALOGS_DIR, is_dir=True)
 
         report = {
             "skipped_cooldown": False,
@@ -184,6 +247,7 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
                         report["skipped"].append(f"{name} (изменён меньше 2 сек. назад)")
                         continue
 
+                    _ensure_readable_mode(entry.path, st=st)
                     parsed = parse_catalog_filename(name)
                     if not parsed:
                         report["invalid"].append(
@@ -367,3 +431,61 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
         return report
     finally:
         _sync_lock.release()
+
+
+def recount_all_pages() -> dict:
+    """
+    Пересчитывает page_count для всех уже проиндексированных PDF-каталогов
+    по новой логике разворотов, не трогая change_type, last_change_at и журнал.
+    """
+    report = {
+        "pypdf_available": PYPDF_AVAILABLE,
+        "total": 0,
+        "updated": 0,
+        "unchanged": 0,
+        "missing": [],
+        "errors": [],
+        "examples": [],
+    }
+    if not PYPDF_AVAILABLE:
+        report["errors"].append("Библиотека pypdf не установлена")
+        return report
+
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT id, filename, download_name, page_count FROM catalog_pdfs ORDER BY id ASC")
+        rows = [dict(r) for r in cur.fetchall()]
+        report["total"] = len(rows)
+
+        for r in rows:
+            full_path = os.path.join(CATALOGS_DIR, r["filename"])
+            if not os.path.exists(full_path):
+                report["missing"].append(r["download_name"])
+                continue
+
+            new_count, err = _count_pdf_pages(full_path)
+            if err or new_count is None:
+                report["errors"].append(f"{r['download_name']}: {err or 'не удалось посчитать'}")
+                continue
+
+            old_count = r["page_count"]
+            if new_count != old_count:
+                cur.execute(
+                    "UPDATE catalog_pdfs SET page_count = ? WHERE id = ?",
+                    (new_count, r["id"]),
+                )
+                report["updated"] += 1
+                if len(report["examples"]) < 20:
+                    report["examples"].append(f"{r['download_name']}: {old_count} -> {new_count} стр.")
+            else:
+                report["unchanged"] += 1
+
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        report["errors"].append(f"Ошибка пересчёта БД: {e}")
+    finally:
+        conn.close()
+
+    return report
