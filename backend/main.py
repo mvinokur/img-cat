@@ -14,7 +14,7 @@ from typing import List
 import zipstream
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -61,18 +61,42 @@ app.mount("/storage/originals", StaticFiles(directory=ORIGINALS_DIR), name="orig
 app.mount("/storage/thumbs", StaticFiles(directory=THUMBS_DIR), name="thumbs")
 app.mount("/storage/catalogs", StaticFiles(directory=CATALOGS_DIR), name="catalogs")
 
-FRONTEND_INDEX = os.path.join(BASE_DIR, "frontend", "index.html")
+FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
+FRONTEND_ASSETS_DIR = os.path.join(FRONTEND_DIR, "assets")
+FRONTEND_INDEX = os.path.join(FRONTEND_DIR, "index.html")
+os.makedirs(FRONTEND_ASSETS_DIR, exist_ok=True)
+app.mount("/assets", StaticFiles(directory=FRONTEND_ASSETS_DIR), name="frontend-assets")
+
 ZIP_FALLBACK_TZ = timezone(timedelta(hours=ZIP_TZ_OFFSET_HOURS))
+
+
+def _asset_version(filename: str) -> int:
+    try:
+        return int(os.path.getmtime(os.path.join(FRONTEND_ASSETS_DIR, filename)))
+    except OSError:
+        return 0
+
+
+def _render_frontend_index() -> HTMLResponse:
+    with open(FRONTEND_INDEX, "r", encoding="utf-8") as f:
+        html = f.read()
+    css_v = _asset_version("themes.css")
+    js_v = _asset_version("app.js")
+    if css_v:
+        html = html.replace('href="/assets/themes.css"', f'href="/assets/themes.css?v={css_v}"', 1)
+    if js_v:
+        html = html.replace('src="/assets/app.js"', f'src="/assets/app.js?v={js_v}"', 1)
+    return HTMLResponse(content=html, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/")
 def serve_index():
-    return FileResponse(FRONTEND_INDEX)
+    return _render_frontend_index()
 
 
 @app.get("/upload-items")
 def serve_upload():
-    return FileResponse(FRONTEND_INDEX)
+    return _render_frontend_index()
 
 
 def _compute_angle_version(angle_dict: dict) -> int:
