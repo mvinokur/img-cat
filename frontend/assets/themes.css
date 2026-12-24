@@ -1129,6 +1129,17 @@
         .modal-surface { animation: modalPop 320ms var(--ease-liquid) backwards; }
         .drawer-surface { animation: drawerSlide 340ms var(--ease-liquid) backwards; }
 
+        /* Lock background page scrolling while any modal/viewer/drawer is open */
+        html.modal-scroll-lock {
+            overflow: hidden !important;
+            overscroll-behavior: none;
+        }
+        .modal-backdrop,
+        .modal-surface,
+        .drawer-surface {
+            overscroll-behavior: contain;
+        }
+
         /* Custom sleek checkbox */
         .glass-check {
             appearance: none;

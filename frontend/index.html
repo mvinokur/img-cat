@@ -42,7 +42,7 @@
     <script defer src="/assets/app.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
-<body class="antialiased selection:bg-sky-500/30 selection:text-sky-100" x-data="catalogApp()" x-init="init()" @keydown.escape.window="handleEscape()">
+<body class="antialiased selection:bg-sky-500/30 selection:text-sky-100" x-data="catalogApp()" x-init="init()" x-effect="syncBodyScrollLock()" @keydown.escape.window="handleEscape()">
 
     <!-- ==================== ЖИВОЙ АТМОСФЕРНЫЙ ФОН (ПЕРЕЛИВЫ + КАУСТИКА + СЕТКА + ШУМ) ==================== -->
     <div class="ambient-scene" aria-hidden="true">
@@ -660,11 +660,11 @@
                             <div
                                 x-show="loading"
                                 class="grid gap-4"
-                                style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 218px), 1fr));"
+                                style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));"
                             >
-                                <template x-for="n in 12" :key="'sk-p-' + n">
+                                <template x-for="n in 10" :key="'sk-p-' + n">
                                     <div class="glass-panel rounded-2xl overflow-hidden flex flex-col">
-                                        <div class="aspect-square skeleton-shimmer border-b border-white/[0.05]"></div>
+                                        <div class="aspect-[4/3] skeleton-shimmer border-b border-white/[0.05]"></div>
                                         <div class="p-3.5 space-y-2.5">
                                             <div class="h-2.5 w-1/2 rounded-full skeleton-shimmer"></div>
                                             <div class="h-4 w-4/5 rounded-md skeleton-shimmer"></div>
@@ -682,22 +682,22 @@
                                 <p class="text-xs text-slate-400">Попробуйте изменить поисковый запрос или сбросить активные фильтры.</p>
                             </div>
 
-                            <!-- Адаптивная сетка с парящими PNG -->
+                            <!-- Адаптивная сетка 4:3 с крупными прозрачными WebP-превью -->
                             <div
                                 x-show="!loading && products.length > 0"
                                 class="grid gap-4"
-                                style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 218px), 1fr));"
+                                style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));"
                             >
                                 <template x-for="(prod, index) in products" :key="prod.id">
                                     <div class="glass-card glass-spot rounded-2xl flex flex-col group" :style="'--stagger:' + Math.min(index, 16)">
-                                        <!-- Сцена с прозрачным PNG на голубом стекле -->
-                                        <div @click="openModal(prod)" class="glass-stage stage-photo aspect-square relative cursor-pointer overflow-hidden flex items-center justify-center border-b border-white/[0.07] p-4">
+                                        <!-- Сцена 4:3 под WebP-превью 640×480 -->
+                                        <div @click="openModal(prod)" class="glass-stage stage-photo aspect-[4/3] relative cursor-pointer overflow-hidden flex items-center justify-center border-b border-white/[0.07] p-2.5">
                                             <div class="stage-photo-floor" x-show="prod.angles.length > 0 && isAngleCutout(prod.angles[0], 'grid')"></div>
                                             <img
                                                 x-show="hasAnyAngleAsset(prod)"
                                                 :src="prod.angles.length > 0 ? getAngleSrc(prod.angles[0], 'grid') : ''"
                                                 @error="onAngleImgError(prod.angles[0], 'grid')"
-                                                :class="prod.angles.length > 0 && isAngleCutout(prod.angles[0], 'grid') ? 'img-cutout w-full h-full object-contain' : 'jpg-mat p-2.5 w-[90%] h-[90%] object-contain'"
+                                                :class="prod.angles.length > 0 && isAngleCutout(prod.angles[0], 'grid') ? 'img-cutout w-full h-full object-contain' : 'jpg-mat p-1.5 w-[95%] h-[95%] object-contain'"
                                                 class="relative z-[1]"
                                                 loading="lazy"
                                                 decoding="async"
@@ -1290,13 +1290,13 @@
                         <div class="bg-white/[0.035] border border-white/[0.09] rounded-2xl p-3.5 flex flex-col justify-between">
                             <div
                                 :class="modalBgMode === 'checker' ? 'modal-stage-checker' : (modalBgMode === 'light' ? 'modal-stage-light' : 'modal-stage-glass')"
-                                class="aspect-square rounded-xl flex items-center justify-center overflow-hidden mb-3.5 relative p-4 transition-colors duration-300"
+                                class="aspect-[4/3] rounded-xl flex items-center justify-center overflow-hidden mb-3.5 relative p-2.5 transition-colors duration-300"
                             >
                                 <img
                                     x-show="getAngleSrc(angle, 'modal')"
                                     :src="getAngleSrc(angle, 'modal')"
                                     @error="onAngleImgError(angle, 'modal')"
-                                    :class="isAngleCutout(angle, 'modal') ? 'drop-shadow-[0_14px_22px_rgba(0,0,0,0.48)] max-h-full max-w-full object-contain' : (modalBgMode === 'light' ? 'max-h-full max-w-full object-contain' : 'jpg-mat p-2 max-h-[92%] max-w-[92%] object-contain')"
+                                    :class="isAngleCutout(angle, 'modal') ? 'drop-shadow-[0_14px_22px_rgba(0,0,0,0.48)] max-h-full max-w-full object-contain' : (modalBgMode === 'light' ? 'max-h-full max-w-full object-contain' : 'jpg-mat p-1.5 max-h-[95%] max-w-[95%] object-contain')"
                                 >
                                 <span
                                     class="absolute top-2.5 left-2.5 bg-slate-950/70 backdrop-blur-md border border-white/15 text-white font-mono text-[10px] font-semibold px-2 py-0.5 rounded-lg"
@@ -1492,48 +1492,47 @@
     </div>
 
     <!-- ==================== МОДАЛЬНОЕ ОКНО ПРЕДПРОСМОТРА PDF ==================== -->
-    <div data-block="modal-catalog" x-show="activeCatalog" x-cloak class="modal-backdrop fixed inset-0 z-40 flex items-center justify-center p-2 lg:p-5" @click.self="closeCatalogPreview()">
+    <div data-block="modal-catalog" x-show="activeCatalog" x-cloak class="modal-backdrop fixed inset-0 z-40 flex items-center justify-center p-1.5 sm:p-2 overscroll-contain" @click.self="closeCatalogPreview()" @wheel.self.prevent @touchmove.self.prevent>
         <template x-if="activeCatalog">
-            <div class="glass-modal modal-surface rounded-3xl max-w-6xl w-full h-[92vh] flex flex-col overflow-hidden">
-                <div class="px-5 py-3.5 border-b border-white/[0.09] flex flex-wrap items-center justify-between gap-3 shrink-0">
-                    <div class="min-w-0">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="bg-gradient-to-br from-rose-500 to-rose-700 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md tracking-wider">PDF</span>
-                            <h2 class="text-base lg:text-lg font-bold text-white break-words" x-text="activeCatalog.display_title"></h2>
-                            <span x-show="activeCatalog.change_type === 'updated'" class="pill-sky text-[10px] font-semibold px-2 py-0.5 rounded-md">Обновлён</span>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400 mt-1">
-                            <span x-text="activeCatalog.section"></span>
+            <div class="glass-modal modal-surface rounded-2xl w-full h-full flex flex-col overflow-hidden overscroll-contain">
+                <div class="px-3 sm:px-4 py-2 border-b border-white/[0.09] flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0">
+                    <div class="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span class="bg-gradient-to-br from-rose-500 to-rose-700 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md tracking-wider shrink-0">PDF</span>
+                        <h2 class="text-sm sm:text-[15px] font-bold text-white leading-tight truncate max-w-full" :title="activeCatalog.display_title" x-text="activeCatalog.display_title"></h2>
+                        <span x-show="activeCatalog.change_type === 'updated'" class="pill-sky text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0">Обновлён</span>
+                        <div class="flex flex-wrap items-center gap-x-1.5 text-[11px] sm:text-xs text-slate-400">
+                            <span class="text-slate-600 hidden sm:inline">•</span>
+                            <span class="truncate max-w-[260px]" :title="activeCatalog.section" x-text="activeCatalog.section"></span>
                             <span class="text-slate-600">•</span>
-                            <span class="font-mono" x-text="formatPagesShort(activeCatalog.page_count)"></span>
+                            <span class="font-mono whitespace-nowrap" x-text="formatPagesShort(activeCatalog.page_count)"></span>
                             <span class="text-slate-600">•</span>
-                            <span class="font-mono" x-text="activeCatalog.size_human"></span>
-                            <span class="text-slate-600">•</span>
-                            <span class="font-mono" x-text="'изм. ' + formatDateTime(activeCatalog.file_mtime)"></span>
+                            <span class="font-mono whitespace-nowrap" x-text="activeCatalog.size_human"></span>
+                            <span class="text-slate-600 hidden md:inline">•</span>
+                            <span class="font-mono whitespace-nowrap hidden md:inline" x-text="'изм. ' + formatDateTime(activeCatalog.file_mtime)"></span>
                         </div>
                     </div>
-                    <div class="flex flex-wrap items-center gap-2 shrink-0">
-                        <a :href="catalogFileUrl(activeCatalog)" target="_blank" rel="noopener" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5">
+                    <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <a :href="catalogFileUrl(activeCatalog)" target="_blank" rel="noopener" class="glass-btn px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> В новой вкладке
                         </a>
-                        <a :href="catalogFileUrl(activeCatalog)" :download="activeCatalog.download_name || activeCatalog.filename" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5">
+                        <a :href="catalogFileUrl(activeCatalog)" :download="activeCatalog.download_name || activeCatalog.filename" class="glass-btn px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg> Скачать
                         </a>
-                        <button @click="toggleCatalogInCart(activeCatalog)" :class="isCatalogInCart(activeCatalog.id) ? 'btn-emerald-primary' : 'btn-pdf-primary'" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5">
+                        <button @click="toggleCatalogInCart(activeCatalog)" :class="isCatalogInCart(activeCatalog.id) ? 'btn-emerald-primary' : 'btn-pdf-primary'" class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap">
                             <span x-show="isCatalogInCart(activeCatalog.id)"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
                             <span x-show="!isCatalogInCart(activeCatalog.id)"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>
                             <span x-text="isCatalogInCart(activeCatalog.id) ? 'В корзине' : 'В корзину'"></span>
                         </button>
-                        <button x-show="canDelete" @click="confirmDeleteCatalog(activeCatalog)" class="btn-danger-glass p-2 rounded-xl" title="Удалить PDF">
+                        <button x-show="canDelete" @click="confirmDeleteCatalog(activeCatalog)" class="btn-danger-glass p-1.5 rounded-lg" title="Удалить PDF">
                             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1.5 1.5 0 0 1 1.5-1.5h5A1.5 1.5 0 0 1 16 4v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
                         </button>
-                        <button @click="closeCatalogPreview()" class="glass-btn p-2 rounded-xl text-slate-300 hover:text-white">
+                        <button @click="closeCatalogPreview()" class="glass-btn p-1.5 rounded-lg text-slate-300 hover:text-white" title="Закрыть (Esc)">
                             <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
                         </button>
                     </div>
                 </div>
-                <div class="flex-1 p-2 bg-black/30">
-                    <iframe :src="catalogFileUrl(activeCatalog) + '#view=FitH'" class="w-full h-full border-0 rounded-2xl bg-slate-900" :title="activeCatalog.display_title"></iframe>
+                <div class="flex-1 min-h-0 p-1 sm:p-1.5 bg-black/30">
+                    <iframe :src="catalogFileUrl(activeCatalog) + '#view=FitH'" class="w-full h-full border-0 rounded-xl bg-slate-900" :title="activeCatalog.display_title"></iframe>
                 </div>
             </div>
         </template>

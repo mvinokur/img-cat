@@ -103,6 +103,45 @@ function catalogApp() {
         _cartBumpTimer: null,
         _catalogCartBumpTimer: null,
         _glassBound: false,
+        _scrollLocked: false,
+        _savedBodyPaddingRight: '',
+
+        get hasOpenOverlay() {
+            return [
+                this.activeCatalog,
+                this.activeProduct,
+                this.cartOpen,
+                this.catalogCartOpen,
+                this.productToDelete,
+                this.angleToDelete,
+                this.catalogToDelete,
+                this.listModalOpen,
+                this.catalogSyncReport,
+                this.fullCatalogModalOpen,
+                this.generatorModalOpen,
+                this.authChecked && !this.currentUser
+            ].some(Boolean);
+        },
+
+        syncBodyScrollLock() {
+            const shouldLock = this.hasOpenOverlay;
+            if (shouldLock === this._scrollLocked) return;
+            this._scrollLocked = shouldLock;
+            const html = document.documentElement;
+            const body = document.body;
+            if (shouldLock) {
+                const sbWidth = Math.max(0, window.innerWidth - html.clientWidth);
+                this._savedBodyPaddingRight = body.style.paddingRight || '';
+                if (sbWidth > 0) {
+                    const currentPad = parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+                    body.style.paddingRight = `${currentPad + sbWidth}px`;
+                }
+                html.classList.add('modal-scroll-lock');
+            } else {
+                html.classList.remove('modal-scroll-lock');
+                body.style.paddingRight = this._savedBodyPaddingRight;
+            }
+        },
 
         // Интерфейс: сайдбар и верхняя панель
         sidebarOpen: defaultSidebar,
@@ -464,12 +503,12 @@ function catalogApp() {
             if (canHover) {
                 window.addEventListener('pointermove', (e) => {
                     const activeTheme = root.dataset.theme;
-                    if (activeTheme === 'lite' || activeTheme === 'press') return;
+                    if (activeTheme === 'lite' || activeTheme === 'press' || this.hasOpenOverlay) return;
                     lastEvt = e;
                     if (rafId !== null) return;
                     rafId = requestAnimationFrame(() => {
                         rafId = null;
-                        if (!lastEvt) return;
+                        if (!lastEvt || this.hasOpenOverlay) return;
                         const x = lastEvt.clientX;
                         const y = lastEvt.clientY;
                         const nx = (x / Math.max(window.innerWidth, 1)) - 0.5;
