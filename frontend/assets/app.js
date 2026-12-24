@@ -181,6 +181,9 @@ function catalogApp() {
         catalogSyncing: false,
         catalogSyncReport: null,
         fullCatalogModalOpen: false,
+        fullCatalogLoading: false,
+        fullCatalogError: '',
+        fullCatalog: null,
         generatorModalOpen: false,
 
         // Отдельная корзина PDF
@@ -387,6 +390,9 @@ function catalogApp() {
             this.activeCatalog = null;
             this.catalogToDelete = null;
             this.catalogSyncReport = null;
+            this.fullCatalog = null;
+            this.fullCatalogError = '';
+            this.fullCatalogModalOpen = false;
             this._photosLoaded = false;
             this._catalogsLoaded = false;
         },
@@ -928,6 +934,62 @@ function catalogApp() {
             this.fetchCatalogs();
         },
 
+        async openFullCatalogModal() {
+            this.fullCatalogModalOpen = true;
+            await this.fetchFullCatalog();
+        },
+
+        async fetchFullCatalog() {
+            this.fullCatalogLoading = true;
+            this.fullCatalogError = '';
+            try {
+                const res = await fetch('/api/catalogs/full');
+                if (res.status === 401) { this.handleUnauthorized(); return; }
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+                this.fullCatalog = data;
+                if (data.error) this.fullCatalogError = data.error;
+            } catch (e) {
+                this.fullCatalogError = 'Не удалось получить сведения о файле: ' + e.message;
+            } finally {
+                this.fullCatalogLoading = false;
+            }
+        },
+
+        fullCatalogDownloadUrl() {
+            if (!this.fullCatalog || !this.fullCatalog.exists || !this.fullCatalog.filename) return '';
+            return '/storage/full-catalog/' + encodeURIComponent(this.fullCatalog.filename) + '?v=' + (this.fullCatalog.version || 0);
+        },
+
+        fullCatalogSegments() {
+            const p = this.fullCatalog && this.fullCatalog.version_parts;
+            if (p) {
+                return [
+                    { key: 'designer',  cls: 'ver-seg-1', value: p.designer,  title: 'Дизайнер',  note: p.designer_name },
+                    { key: 'brandbook', cls: 'ver-seg-2', value: p.brandbook, title: 'Брендбук',  note: 'версия ' + p.brandbook },
+                    { key: 'year',      cls: 'ver-seg-3', value: p.year,      title: 'Год',       note: p.year_full + ' г.' },
+                    { key: 'reserve',   cls: 'ver-seg-4', value: p.reserve,   title: 'Резерв',    note: 'служебный' },
+                    { key: 'month',     cls: 'ver-seg-5', value: p.month,     title: 'Месяц',     note: p.month_name },
+                    { key: 'day',       cls: 'ver-seg-6', value: p.day,       title: 'День',      note: p.day + '-е число' }
+                ];
+            }
+            return [
+                { key: 'designer',  cls: 'ver-seg-1', value: 'M',  title: 'Дизайнер',  note: 'Максим' },
+                { key: 'brandbook', cls: 'ver-seg-2', value: '03', title: 'Брендбук',  note: 'версия 03' },
+                { key: 'year',      cls: 'ver-seg-3', value: '26', title: 'Год',       note: '2026 г.' },
+                { key: 'reserve',   cls: 'ver-seg-4', value: '00', title: 'Резерв',    note: 'служебный' },
+                { key: 'month',     cls: 'ver-seg-5', value: '12', title: 'Месяц',     note: 'декабрь' },
+                { key: 'day',       cls: 'ver-seg-6', value: '21', title: 'День',      note: '21-е число' }
+            ];
+        },
+
+        formatTimeOnly(ts) {
+            if (!ts) return '';
+            const d = new Date(ts * 1000);
+            const pad = n => String(n).padStart(2, '0');
+            return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        },
+
         openCatalogPreview(cat) {
             this.activeCatalog = cat;
         },
@@ -956,6 +1018,9 @@ function catalogApp() {
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
                 this.catalogSyncReport = data;
+                if (data.full_catalog) {
+                    this.fullCatalog = data.full_catalog;
+                }
                 await Promise.all([
                     this.fetchCatalogSections(),
                     this.fetchCatalogs(),
@@ -1457,7 +1522,10 @@ function catalogApp() {
                 deleted: 'Удалена серия',
                 catalog_added: 'Добавлен PDF',
                 catalog_updated: 'Обновлён PDF',
-                catalog_deleted: 'Удалён PDF'
+                catalog_deleted: 'Удалён PDF',
+                full_catalog_added: 'Полный каталог',
+                full_catalog_updated: 'Обновлён полный',
+                full_catalog_deleted: 'Удалён полный'
             };
             return map[action] || action;
         },
@@ -1471,7 +1539,10 @@ function catalogApp() {
                 deleted: 'pill-rose',
                 catalog_added: 'pill-emerald',
                 catalog_updated: 'pill-cyan',
-                catalog_deleted: 'pill-rose'
+                catalog_deleted: 'pill-rose',
+                full_catalog_added: 'pill-emerald',
+                full_catalog_updated: 'pill-cyan',
+                full_catalog_deleted: 'pill-rose'
             };
             return map[action] || 'pill-slate';
         },

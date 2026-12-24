@@ -934,7 +934,7 @@
 
                             <span class="h-4 w-px bg-white/10 hidden md:inline-block"></span>
 
-                            <button type="button" @click="fullCatalogModalOpen = true" class="glass-btn px-2.5 py-1.5 rounded-xl font-medium flex items-center gap-1.5">
+                            <button type="button" @click="openFullCatalogModal()" class="glass-btn px-2.5 py-1.5 rounded-xl font-medium flex items-center gap-1.5">
                                 <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
                                 <span class="hidden sm:inline">Скачать полный каталог</span>
                                 <span class="sm:hidden">Полный</span>
@@ -1650,7 +1650,18 @@
                         <div class="font-bold mb-1">Ошибки и замечания</div>
                         <ul class="list-disc pl-4 space-y-0.5 opacity-90"><template x-for="x in catalogSyncReport.errors"><li x-text="x"></li></template></ul>
                     </div>
-                    <p x-show="!(catalogSyncReport.added?.length || catalogSyncReport.updated?.length || catalogSyncReport.removed?.length || catalogSyncReport.invalid?.length || catalogSyncReport.errors?.length)" class="text-center text-slate-400 py-3">
+                    <div x-show="catalogSyncReport.full_catalog_event === 'added'" class="pill-emerald rounded-xl p-3">
+                        <div class="font-bold">Полный каталог добавлен</div>
+                        <div class="opacity-90 mt-0.5 font-mono text-[11px]" x-text="(catalogSyncReport.full_catalog?.filename || '') + (catalogSyncReport.full_catalog?.page_count != null ? ' • ' + catalogSyncReport.full_catalog.page_count + ' стр.' : '') + (catalogSyncReport.full_catalog?.size_human ? ' • ' + catalogSyncReport.full_catalog.size_human : '')"></div>
+                    </div>
+                    <div x-show="catalogSyncReport.full_catalog_event === 'updated'" class="pill-sky rounded-xl p-3">
+                        <div class="font-bold">Полный каталог обновлён</div>
+                        <div class="opacity-90 mt-0.5 font-mono text-[11px]" x-text="(catalogSyncReport.full_catalog?.filename || '') + (catalogSyncReport.full_catalog?.page_count != null ? ' • ' + catalogSyncReport.full_catalog.page_count + ' стр.' : '') + (catalogSyncReport.full_catalog?.size_human ? ' • ' + catalogSyncReport.full_catalog.size_human : '')"></div>
+                    </div>
+                    <div x-show="catalogSyncReport.full_catalog_event === 'removed'" class="pill-slate rounded-xl p-3">
+                        <div class="font-bold">Полный каталог удалён с диска</div>
+                    </div>
+                    <p x-show="!(catalogSyncReport.added?.length || catalogSyncReport.updated?.length || catalogSyncReport.removed?.length || catalogSyncReport.invalid?.length || catalogSyncReport.errors?.length || catalogSyncReport.full_catalog_event)" class="text-center text-slate-400 py-3">
                         Изменений в папке каталогов не обнаружено.
                     </p>
                 </div>
@@ -1661,21 +1672,149 @@
         </template>
     </div>
 
-    <!-- ==================== ЗАГЛУШКА: СКАЧАТЬ ПОЛНЫЙ КАТАЛОГ ==================== -->
-    <div x-show="fullCatalogModalOpen" x-cloak class="modal-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" @click.self="fullCatalogModalOpen = false">
-        <div class="glass-modal modal-surface rounded-3xl max-w-md w-full p-6 space-y-4">
-            <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2.5">
-                    <span class="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-400/25 text-rose-300 flex items-center justify-center"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
-                    <h3 class="text-base font-bold text-white">Полный каталог</h3>
+    <!-- ==================== МОДАЛЬНОЕ ОКНО: СКАЧАТЬ ПОЛНЫЙ КАТАЛОГ ==================== -->
+    <div data-block="modal-full-catalog" x-show="fullCatalogModalOpen" x-cloak class="modal-backdrop fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4" @click.self="fullCatalogModalOpen = false">
+        <div class="glass-modal modal-surface rounded-3xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+            <!-- Шапка -->
+            <div class="px-5 sm:px-6 py-4 border-b border-white/[0.09] flex items-start justify-between gap-3 shrink-0">
+                <div class="flex items-center gap-3 min-w-0">
+                    <span class="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-400/25 text-rose-300 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                    </span>
+                    <div class="min-w-0">
+                        <h3 class="text-base sm:text-lg font-bold text-white leading-tight">Полный каталог SPC-PNEUMATIC</h3>
+                        <p class="text-[11px] sm:text-xs font-mono text-slate-400 truncate mt-0.5" x-text="fullCatalog?.filename || 'SPC-PNEUMATIC (Электронная версия).pdf'"></p>
+                    </div>
                 </div>
-                <button @click="fullCatalogModalOpen = false" class="glass-btn p-1.5 rounded-xl text-slate-300 hover:text-white"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+                <button type="button" @click="fullCatalogModalOpen = false" class="glass-btn p-1.5 rounded-xl text-slate-300 hover:text-white shrink-0" title="Закрыть (Esc)">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
             </div>
-            <p class="text-sm text-slate-300 leading-relaxed">
-                Раздел в разработке. Здесь будет прямое скачивание единого полного PDF-каталога со всеми сериями, обложкой и интерактивным оглавлением.
-            </p>
-            <div class="flex justify-end">
-                <button @click="fullCatalogModalOpen = false" class="btn-pdf-primary px-5 py-2 rounded-xl text-xs font-semibold">Понятно</button>
+
+            <!-- Контент -->
+            <div class="p-5 sm:p-6 overflow-y-auto space-y-5 thin-scroll">
+                <!-- Краткое описание -->
+                <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                    Единый электронный PDF-каталог со всеми сериями продукции и <strong class="text-slate-100 font-semibold">интерактивным оглавлением</strong> — клик по пункту содержания или закладке сразу переводит на нужную серию. Для быстрого просмотра отдельных серий пользуйтесь карточками в разделе «Каталог».
+                </p>
+
+                <!-- Загрузка -->
+                <div x-show="fullCatalogLoading && !fullCatalog" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div class="h-20 rounded-2xl skeleton-shimmer"></div>
+                    <div class="h-20 rounded-2xl skeleton-shimmer"></div>
+                    <div class="h-20 rounded-2xl skeleton-shimmer"></div>
+                </div>
+
+                <!-- Метаданные актуального файла -->
+                <div x-show="fullCatalog && fullCatalog.exists" class="space-y-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div class="rounded-2xl bg-rose-500/[0.07] border border-rose-400/20 px-4 py-3">
+                            <div class="text-[10px] uppercase tracking-wider text-rose-300/90 font-semibold">Актуальная дата</div>
+                            <div class="font-mono text-lg font-bold text-white mt-0.5 tabular-nums" x-text="formatDateOnly(fullCatalog?.file_mtime)"></div>
+                            <div class="font-mono text-[11px] text-slate-400 mt-0.5" x-text="'изм. в ' + formatTimeOnly(fullCatalog?.file_mtime)"></div>
+                        </div>
+                        <div class="rounded-2xl bg-white/[0.04] border border-white/[0.09] px-4 py-3">
+                            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Объём каталога</div>
+                            <div class="font-mono text-lg font-bold text-white mt-0.5 tabular-nums" x-text="formatPagesShort(fullCatalog?.page_count)"></div>
+                            <div class="text-[11px] text-slate-400 mt-0.5">с учётом разворотов</div>
+                        </div>
+                        <div class="rounded-2xl bg-white/[0.04] border border-white/[0.09] px-4 py-3">
+                            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Размер файла</div>
+                            <div class="font-mono text-lg font-bold text-white mt-0.5 tabular-nums" x-text="fullCatalog?.size_human || '—'"></div>
+                            <div class="text-[11px] text-slate-400 mt-0.5">формат PDF</div>
+                        </div>
+                    </div>
+
+                    <!-- Найденный живой код с 1-й страницы -->
+                    <div x-show="fullCatalog?.version_code" class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/[0.035] border border-white/[0.09] px-3.5 py-2.5">
+                        <span class="text-xs text-slate-300">Код версии на 1-й странице файла:</span>
+                        <button
+                            type="button"
+                            @click="copySku(fullCatalog.version_code)"
+                            :class="copiedSku === fullCatalog?.version_code ? 'pill-emerald' : 'glass-btn'"
+                            class="font-mono text-xs font-bold px-2.5 py-1 rounded-lg flex items-center gap-1.5 transition"
+                            title="Скопировать код версии"
+                        >
+                            <span x-text="fullCatalog?.version_code"></span>
+                            <span x-show="copiedSku !== fullCatalog?.version_code"><svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>
+                            <span x-show="copiedSku === fullCatalog?.version_code" x-cloak><svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Если файл ещё не положен на сервер -->
+                <div x-show="fullCatalog && !fullCatalog.exists && !fullCatalogLoading" class="rounded-2xl border border-dashed border-white/15 bg-white/[0.03] px-4 py-4 text-xs text-slate-300 leading-relaxed space-y-1">
+                    <div class="font-semibold text-amber-300">Файл полного каталога пока не загружен на сервер</div>
+                    <p>Поместите <code class="font-mono bg-white/10 px-1.5 py-0.5 rounded">SPC-PNEUMATIC (Электронная версия).pdf</code> в папку <code class="font-mono bg-white/10 px-1.5 py-0.5 rounded">full-catalog/</code> рядом с <code class="font-mono bg-white/10 px-1.5 py-0.5 rounded">catalogs/</code> и нажмите «Синхронизировать».</p>
+                </div>
+
+                <!-- Ошибка/предупреждение чтения -->
+                <p x-show="fullCatalogError" class="pill-amber text-xs rounded-xl px-3.5 py-2.5" x-text="fullCatalogError"></p>
+
+                <!-- Инфографика: как отличать версии -->
+                <div class="ver-guide-box rounded-2xl p-4 sm:p-5 space-y-4">
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                            <h4 class="text-sm font-bold text-white">Как проверить актуальность версии</h4>
+                            <p class="text-xs text-slate-400 mt-0.5">На <strong class="text-slate-200">самой первой странице</strong> внизу полупрозрачным шрифтом указана метка — сверьте её с версией на сайте.</p>
+                        </div>
+                        <span
+                            class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md shrink-0"
+                            :class="fullCatalog?.version_parts ? 'pill-emerald' : 'pill-slate'"
+                            x-text="fullCatalog?.version_parts ? 'из файла' : 'пример'"
+                        ></span>
+                    </div>
+
+                    <!-- Мини-имитация нижнего поля обложки с сегментами -->
+                    <div class="ver-strip-wrap rounded-xl px-3 py-3 sm:px-4 flex items-center justify-center flex-wrap gap-1.5 font-mono">
+                        <span class="text-xs text-slate-400 mr-1 select-none">Версия:</span>
+                        <span class="ver-hash text-base sm:text-lg font-extrabold select-none">#</span>
+                        <template x-for="seg in fullCatalogSegments()" :key="'seg-' + seg.key">
+                            <span class="ver-seg px-2 sm:px-2.5 py-1 rounded-lg text-base sm:text-lg font-extrabold tracking-wider tabular-nums" :class="seg.cls" x-text="seg.value"></span>
+                        </template>
+                    </div>
+
+                    <!-- Легенда расшифровки каждого сегмента -->
+                    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                        <template x-for="seg in fullCatalogSegments()" :key="'leg-' + seg.key">
+                            <div class="ver-legend-card rounded-xl p-2.5 text-center flex flex-col items-center gap-1">
+                                <span class="ver-seg font-mono text-xs font-extrabold px-2 py-0.5 rounded-md tabular-nums" :class="seg.cls" x-text="seg.value"></span>
+                                <span class="text-[11px] font-semibold text-slate-100 leading-tight" x-text="seg.title"></span>
+                                <span class="text-[10px] text-slate-400 leading-tight" x-text="seg.note"></span>
+                            </div>
+                        </template>
+                    </div>
+
+                    <p class="text-[11px] text-slate-400 text-center" x-show="fullCatalog?.version_parts">
+                        На схеме показан код актуального файла на сервере. Чем новее дата <span class="font-mono text-slate-300">ГГ · ММ · ДД</span> — тем свежее каталог.
+                    </p>
+                    <p class="text-[11px] text-slate-400 text-center" x-show="!fullCatalog?.version_parts">
+                        На схеме показан пример кода <span class="font-mono text-slate-300">#M0326001221</span>. Чем новее дата <span class="font-mono text-slate-300">ГГ · ММ · ДД</span> — тем свежее каталог.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Подвал с единственным действием — Скачать -->
+            <div class="px-5 sm:px-6 py-4 border-t border-white/[0.09] bg-black/25 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                <button type="button" @click="fetchFullCatalog()" :disabled="fullCatalogLoading" class="glass-btn px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-1.5 disabled:opacity-50">
+                    <span :class="fullCatalogLoading ? 'animate-spin inline-flex' : 'inline-flex'">
+                        <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg>
+                    </span>
+                    <span>Обновить</span>
+                </button>
+                <div class="flex items-center gap-2 ml-auto">
+                    <button type="button" @click="fullCatalogModalOpen = false" class="glass-btn px-4 py-2 rounded-xl text-xs font-semibold">Закрыть</button>
+                    <a
+                        x-show="fullCatalog && fullCatalog.exists"
+                        :href="fullCatalogDownloadUrl()"
+                        :download="fullCatalog?.filename || 'SPC-PNEUMATIC (Электронная версия).pdf'"
+                        class="btn-pdf-primary px-5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap"
+                    >
+                        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+                        <span>Скачать PDF</span>
+                        <span x-show="fullCatalog?.size_human" class="font-mono text-[11px] bg-white/20 px-1.5 py-0.5 rounded-md leading-none" x-text="(fullCatalog?.size_human || '') + (fullCatalog?.page_count != null ? ' · ' + fullCatalog.page_count + ' стр.' : '')"></span>
+                    </a>
+                </div>
             </div>
         </div>
     </div>

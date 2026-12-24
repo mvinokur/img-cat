@@ -158,6 +158,18 @@ def init_db() -> None:
         """)
 
         cur.execute("""
+        CREATE TABLE IF NOT EXISTS full_catalog_meta (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            filename TEXT NOT NULL,
+            file_size INTEGER NOT NULL DEFAULT 0,
+            file_mtime REAL NOT NULL DEFAULT 0,
+            page_count INTEGER,
+            version_code TEXT,
+            updated_at REAL NOT NULL DEFAULT 0
+        )
+        """)
+
+        cur.execute("""
         CREATE TABLE IF NOT EXISTS activity_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             action TEXT NOT NULL,

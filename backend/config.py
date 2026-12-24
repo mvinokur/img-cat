@@ -6,6 +6,8 @@ DB_PATH = os.path.join(BASE_DIR, "data", "catalog.db")
 ORIGINALS_DIR = os.path.join(STORAGE_DIR, "originals")
 THUMBS_DIR = os.path.join(STORAGE_DIR, "thumbs")
 CATALOGS_DIR = os.path.join(STORAGE_DIR, "catalogs")
+FULL_CATALOG_DIR = os.path.join(STORAGE_DIR, "full-catalog")
+FULL_CATALOG_FILENAME = "SPC-PNEUMATIC (Электронная версия).pdf"
 
 # Настройки разбора категорий фото:
 # Разрешенные корневые префиксы (если пусто — принимает любые валидные префиксы с дефисом/пробелом)

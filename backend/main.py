@@ -32,8 +32,9 @@ from catalogs import (
     is_pypdf_available,
     make_safe_segment,
     sync_catalogs,
+    sync_full_catalog,
 )
-from config import BASE_DIR, CATALOGS_DIR, ORIGINALS_DIR, THUMBS_DIR, ZIP_TZ_OFFSET_HOURS
+from config import BASE_DIR, CATALOGS_DIR, FULL_CATALOG_DIR, ORIGINALS_DIR, THUMBS_DIR, ZIP_TZ_OFFSET_HOURS
 from database import get_db, init_db, log_activity
 from processor import (
     build_angle_rel_path,
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI):
     os.makedirs(ORIGINALS_DIR, exist_ok=True)
     os.makedirs(THUMBS_DIR, exist_ok=True)
     os.makedirs(CATALOGS_DIR, exist_ok=True)
+    os.makedirs(FULL_CATALOG_DIR, exist_ok=True)
     init_db()
     yield
 
@@ -57,9 +59,11 @@ app = FastAPI(lifespan=lifespan)
 os.makedirs(ORIGINALS_DIR, exist_ok=True)
 os.makedirs(THUMBS_DIR, exist_ok=True)
 os.makedirs(CATALOGS_DIR, exist_ok=True)
+os.makedirs(FULL_CATALOG_DIR, exist_ok=True)
 app.mount("/storage/originals", StaticFiles(directory=ORIGINALS_DIR), name="originals")
 app.mount("/storage/thumbs", StaticFiles(directory=THUMBS_DIR), name="thumbs")
 app.mount("/storage/catalogs", StaticFiles(directory=CATALOGS_DIR), name="catalogs")
+app.mount("/storage/full-catalog", StaticFiles(directory=FULL_CATALOG_DIR), name="full-catalog")
 
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 FRONTEND_ASSETS_DIR = os.path.join(FRONTEND_DIR, "assets")
@@ -1261,6 +1265,11 @@ async def list_catalogs(
 async def trigger_catalog_sync(user: dict = Depends(require_upload)):
     report = await run_in_threadpool(sync_catalogs, user["username"], True)
     return report
+
+
+@app.get("/api/catalogs/full")
+async def get_full_catalog_info(_: dict = Depends(get_current_user)):
+    return await run_in_threadpool(sync_full_catalog, "auto", False)
 
 
 @app.get("/api/catalogs/{catalog_id}")

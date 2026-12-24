@@ -3,7 +3,12 @@ import re
 import threading
 import time
 
-from config import CATALOG_SYNC_COOLDOWN_SEC, CATALOGS_DIR
+from config import (
+    CATALOG_SYNC_COOLDOWN_SEC,
+    CATALOGS_DIR,
+    FULL_CATALOG_DIR,
+    FULL_CATALOG_FILENAME,
+)
 from database import get_db, log_activity
 
 try:
@@ -20,6 +25,34 @@ _TEMP_SUFFIXES = (".tmp", ".part", ".crdownload", ".swp", ".bak")
 
 _sync_lock = threading.Lock()
 _last_sync_ts = 0.0
+_full_sync_lock = threading.Lock()
+
+# Паттерны поиска кода версии на 1-й странице полного каталога (напр. "Версия: #M0326001221")
+_VERSION_CODE_PATTERNS = (
+    re.compile(r"версия\s*[:：]?\s*#\s*([A-Za-zА-Яа-яЁё])\s*(03)\s*(\d{2})\s*(\d{2})\s*(\d{2})\s*(\d{2})(?!\d)", re.IGNORECASE),
+    re.compile(r"#\s*([A-Za-zА-Яа-яЁё])\s*(03)\s*(\d{2})\s*(\d{2})\s*(\d{2})\s*(\d{2})(?!\d)"),
+    re.compile(r"#\s*([A-Za-zА-Яа-яЁё])\s*(\d{2})\s*(\d{2})\s*(\d{2})\s*(\d{2})\s*(\d{2})(?!\d)"),
+)
+
+_RU_MONTHS = {
+    "01": "январь",
+    "02": "февраль",
+    "03": "март",
+    "04": "апрель",
+    "05": "май",
+    "06": "июнь",
+    "07": "июль",
+    "08": "август",
+    "09": "сентябрь",
+    "10": "октябрь",
+    "11": "ноябрь",
+    "12": "декабрь",
+}
+
+_DESIGNER_NAMES = {
+    "M": "Максим",
+    "М": "Максим",
+}
 
 
 def clean_invisible(text: str) -> str:
@@ -428,9 +461,17 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
         finally:
             conn.close()
 
-        return report
     finally:
         _sync_lock.release()
+
+    try:
+        full_info = sync_full_catalog(username=username, force=False)
+        report["full_catalog_event"] = full_info.get("event")
+        report["full_catalog"] = full_info
+    except Exception as e:
+        report["errors"].append(f"Полный каталог: {e}")
+
+    return report
 
 
 def recount_all_pages() -> dict:
@@ -489,3 +530,248 @@ def recount_all_pages() -> dict:
         conn.close()
 
     return report
+
+
+# --- Полный электронный каталог (отдельная папка, не попадает в ленту серий) ---
+def extract_version_code_from_text(raw_text: str | None) -> str | None:
+    """Ищет на 1-й странице метку вида '#M0326001221' и возвращает её без лишних пробелов."""
+    if not raw_text:
+        return None
+    cleaned = clean_invisible(raw_text)
+    if not cleaned:
+        return None
+    for pattern in _VERSION_CODE_PATTERNS:
+        m = pattern.search(cleaned)
+        if m:
+            letter, brandbook, year, reserve, month, day = m.groups()
+            return f"#{letter.upper()}{brandbook}{year}{reserve}{month}{day}"
+    return None
+
+
+def parse_version_segments(version_code: str | None) -> dict | None:
+    """Разбивает '#M0326001221' на смысловые сегменты для инфографики."""
+    if not version_code:
+        return None
+    m = re.fullmatch(r"#([A-Za-zА-Яа-яЁё])(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})", version_code.strip())
+    if not m:
+        return None
+    letter, brandbook, year, reserve, month, day = m.groups()
+    letter_u = letter.upper()
+    return {
+        "code": f"#{letter_u}{brandbook}{year}{reserve}{month}{day}",
+        "designer": letter_u,
+        "designer_name": _DESIGNER_NAMES.get(letter_u, "код дизайнера"),
+        "brandbook": brandbook,
+        "year": year,
+        "year_full": f"20{year}",
+        "reserve": reserve,
+        "month": month,
+        "month_name": _RU_MONTHS.get(month, f"месяц {month}"),
+        "day": day,
+    }
+
+
+def _inspect_full_catalog_pdf(full_path: str) -> tuple[int | None, str | None, str | None]:
+    """Читает PDF один раз: считает логические страницы (с разворотами) и ищет код версии на 1-й стр."""
+    if not PYPDF_AVAILABLE or PdfReader is None:
+        return None, None, None
+    try:
+        reader = PdfReader(full_path, strict=False)
+        if getattr(reader, "is_encrypted", False):
+            try:
+                reader.decrypt("")
+            except Exception:
+                return None, None, "PDF защищён паролем"
+
+        total_pages = 0
+        for page in reader.pages:
+            try:
+                total_pages += _get_logical_page_count_for_sheet(page)
+            except Exception:
+                total_pages += 1
+
+        version_code = None
+        if len(reader.pages) > 0:
+            try:
+                first_text = reader.pages[0].extract_text() or ""
+                version_code = extract_version_code_from_text(first_text)
+            except Exception:
+                version_code = None
+
+        return total_pages, version_code, None
+    except Exception as e:
+        return None, None, f"не удалось прочитать PDF ({e})"
+
+
+def _serialize_full_catalog(row: dict | None, exists: bool, event: str | None = None, error: str | None = None) -> dict:
+    if not exists or not row:
+        return {
+            "exists": False,
+            "filename": FULL_CATALOG_FILENAME,
+            "file_size": 0,
+            "size_human": "0 Б",
+            "file_mtime": 0,
+            "version": 0,
+            "page_count": None,
+            "version_code": None,
+            "version_parts": None,
+            "pypdf_available": PYPDF_AVAILABLE,
+            "event": event,
+            "error": error,
+        }
+    vcode = row.get("version_code")
+    fmtime = float(row.get("file_mtime") or 0)
+    fsize = int(row.get("file_size") or 0)
+    return {
+        "exists": True,
+        "filename": row.get("filename") or FULL_CATALOG_FILENAME,
+        "file_size": fsize,
+        "size_human": format_file_size(fsize),
+        "file_mtime": fmtime,
+        "version": int(fmtime),
+        "page_count": row.get("page_count"),
+        "version_code": vcode,
+        "version_parts": parse_version_segments(vcode),
+        "pypdf_available": PYPDF_AVAILABLE,
+        "event": event,
+        "error": error,
+    }
+
+
+def sync_full_catalog(username: str = "auto", force: bool = False) -> dict:
+    """
+    Проверяет файл FULL_CATALOG_FILENAME в FULL_CATALOG_DIR и кэширует метаданные
+    в таблице full_catalog_meta. Не трогает catalog_pdfs (в ленту не попадает),
+    при добавлении/обновлении/удалении пишет запись в activity_log (entity_type='catalog').
+    """
+    acquired = _full_sync_lock.acquire(blocking=force)
+    if not acquired:
+        conn = get_db()
+        try:
+            row = conn.execute("SELECT * FROM full_catalog_meta WHERE id = 1").fetchone()
+            return _serialize_full_catalog(dict(row) if row else None, exists=bool(row))
+        finally:
+            conn.close()
+
+    try:
+        os.makedirs(FULL_CATALOG_DIR, exist_ok=True)
+        _ensure_readable_mode(FULL_CATALOG_DIR, is_dir=True)
+        full_path = os.path.join(FULL_CATALOG_DIR, FULL_CATALOG_FILENAME)
+        now_ts = time.time()
+
+        conn = get_db()
+        try:
+            cur = conn.cursor()
+            prev_row = cur.execute("SELECT * FROM full_catalog_meta WHERE id = 1").fetchone()
+            prev = dict(prev_row) if prev_row else None
+
+            if not os.path.isfile(full_path):
+                event = None
+                if prev is not None:
+                    cur.execute("DELETE FROM full_catalog_meta WHERE id = 1")
+                    log_activity(
+                        conn,
+                        action="full_catalog_deleted",
+                        username=username,
+                        sku="Полный каталог",
+                        message=f"Файл удалён с диска ({FULL_CATALOG_FILENAME})",
+                        fmt="PDF",
+                        created_at=now_ts,
+                        entity_type="catalog",
+                        catalog_id=None,
+                    )
+                    conn.commit()
+                    event = "removed"
+                return _serialize_full_catalog(None, exists=False, event=event)
+
+            st = os.stat(full_path)
+            _ensure_readable_mode(full_path, st=st)
+            file_size = int(st.st_size)
+            file_mtime = float(st.st_mtime)
+
+            if file_size <= 0:
+                return _serialize_full_catalog(prev, exists=bool(prev), error="Файл пустой или ещё загружается")
+
+            # Защита от чтения файла прямо в процессе копирования по SFTP/WinSCP
+            if not force and 0 <= (now_ts - file_mtime) < 2.0:
+                return _serialize_full_catalog(prev, exists=bool(prev), error="Файл обновляется, попробуйте через пару секунд")
+
+            same_file = (
+                prev is not None
+                and prev.get("filename") == FULL_CATALOG_FILENAME
+                and int(prev.get("file_size") or 0) == file_size
+                and abs(float(prev.get("file_mtime") or 0) - file_mtime) < 1.0
+            )
+            need_backfill = prev is not None and prev.get("page_count") is None and PYPDF_AVAILABLE
+
+            if same_file and not force and not need_backfill:
+                return _serialize_full_catalog(prev, exists=True)
+
+            page_count, version_code, err = _inspect_full_catalog_pdf(full_path)
+            if err:
+                # Сохраняем размер/дату, чтобы файл можно было скачать, но возвращаем текст замечания
+                if prev is not None and same_file:
+                    return _serialize_full_catalog(prev, exists=True, error=err)
+                page_count = prev.get("page_count") if same_file and prev else None
+                version_code = prev.get("version_code") if same_file and prev else None
+
+            cur.execute(
+                """
+                INSERT INTO full_catalog_meta (id, filename, file_size, file_mtime, page_count, version_code, updated_at)
+                VALUES (1, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    filename = excluded.filename,
+                    file_size = excluded.file_size,
+                    file_mtime = excluded.file_mtime,
+                    page_count = excluded.page_count,
+                    version_code = excluded.version_code,
+                    updated_at = excluded.updated_at
+                """,
+                (FULL_CATALOG_FILENAME, file_size, file_mtime, page_count, version_code, now_ts),
+            )
+
+            event = None
+            if not same_file and not err:
+                parts = []
+                if page_count is not None:
+                    parts.append(f"{page_count} стр.")
+                parts.append(format_file_size(file_size))
+                if version_code:
+                    parts.append(version_code)
+                details = ", ".join(parts)
+                if prev is None:
+                    event = "added"
+                    action = "full_catalog_added"
+                    msg = f"Добавлен полный каталог ({details})"
+                else:
+                    event = "updated"
+                    action = "full_catalog_updated"
+                    msg = f"Обновлён полный каталог ({details})"
+                log_activity(
+                    conn,
+                    action=action,
+                    username=username,
+                    sku="Полный каталог",
+                    message=msg,
+                    fmt="PDF",
+                    created_at=now_ts,
+                    entity_type="catalog",
+                    catalog_id=None,
+                )
+
+            conn.commit()
+            updated_row = {
+                "filename": FULL_CATALOG_FILENAME,
+                "file_size": file_size,
+                "file_mtime": file_mtime,
+                "page_count": page_count,
+                "version_code": version_code,
+            }
+            return _serialize_full_catalog(updated_row, exists=True, event=event, error=err)
+        except Exception as e:
+            conn.rollback()
+            return _serialize_full_catalog(None, exists=False, error=f"Ошибка чтения полного каталога: {e}")
+        finally:
+            conn.close()
+    finally:
+        _full_sync_lock.release()
