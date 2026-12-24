@@ -117,6 +117,7 @@ def init_db() -> None:
             png_path TEXT,
             png_mtime REAL DEFAULT 0,
             thumb_path TEXT,
+            thumb_webp_path TEXT,
             sort_order INTEGER NOT NULL DEFAULT 0,
             UNIQUE(product_id, angle_num),
             FOREIGN KEY(product_id) REFERENCES products(id) ON DELETE CASCADE
@@ -127,6 +128,8 @@ def init_db() -> None:
         if "sort_order" not in angle_cols:
             cur.execute("ALTER TABLE media_angles ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
             cur.execute("UPDATE media_angles SET sort_order = angle_num")
+        if "thumb_webp_path" not in angle_cols:
+            cur.execute("ALTER TABLE media_angles ADD COLUMN thumb_webp_path TEXT")
 
         cur.execute("""
         CREATE TABLE IF NOT EXISTS category_dictionary (

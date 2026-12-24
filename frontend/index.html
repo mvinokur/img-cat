@@ -530,10 +530,10 @@
                             <button type="button" @click="cycleTheme()" class="md:hidden glass-btn px-2 py-1 rounded-xl flex items-center gap-1.5 text-[11px] font-medium" :title="'Тема: ' + themeLabel(uiTheme)">
                                 <span class="swatch-chip" :class="'swatch-' + uiTheme"></span>
                             </button>
-                            <!-- Режим рендера превью: прозрачный PNG или лёгкое превью -->
-                            <div class="seg-rail inline-flex rounded-xl p-0.5 text-[11px] font-semibold" title="Формат отображения карточек">
-                                <button type="button" @click="setPreferPng(true)" :class="preferPng ? 'seg-active-photo' : 'text-slate-400 hover:text-slate-200 border border-transparent'" class="px-2.5 py-1 rounded-[9px] transition font-mono">PNG</button>
-                                <button type="button" @click="setPreferPng(false)" :class="!preferPng ? 'seg-active' : 'text-slate-400 hover:text-slate-200 border border-transparent'" class="px-2.5 py-1 rounded-[9px] transition">Превью</button>
+                            <!-- Режим превью карточек: прозрачный WebP (640×480) или JPEG на белом фоне (420×315) -->
+                            <div class="seg-rail inline-flex rounded-xl p-0.5 text-[11px] font-semibold" title="Фон превью в сетке и ленте (в карточке всегда открывается оригинал)">
+                                <button type="button" @click="setPreferPng(true)" :class="preferPng ? 'seg-active-photo' : 'text-slate-400 hover:text-slate-200 border border-transparent'" class="px-2.5 py-1 rounded-[9px] transition whitespace-nowrap" title="Лёгкое прозрачное WebP-превью 640×480 (запас: оригинал PNG)">Без фона</button>
+                                <button type="button" @click="setPreferPng(false)" :class="!preferPng ? 'seg-active' : 'text-slate-400 hover:text-slate-200 border border-transparent'" class="px-2.5 py-1 rounded-[9px] transition whitespace-nowrap" title="Лёгкое JPEG-превью на светлом фоне 420×315">Белый фон</button>
                             </div>
 
                             <!-- Сортировка -->

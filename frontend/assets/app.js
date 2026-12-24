@@ -567,16 +567,17 @@ function catalogApp() {
         _angleOrder(angle, scope) {
             if (!angle) return [];
             const ver = angle.version || 0;
+            const webp = angle.thumb_webp_path ? { kind: 'webp', url: '/storage/thumbs/' + angle.thumb_webp_path + '?v=' + ver } : null;
             const png = angle.png_path ? { kind: 'png', url: '/storage/originals/' + angle.png_path + '?v=' + ver } : null;
             const thumb = angle.thumb_path ? { kind: 'thumb', url: '/storage/thumbs/' + angle.thumb_path + '?v=' + ver } : null;
             const jpg = angle.jpg_path ? { kind: 'jpg', url: '/storage/originals/' + angle.jpg_path + '?v=' + ver } : null;
 
             if (scope === 'modal') {
-                if (this.modalFormat === 'png') return [png, thumb, jpg].filter(Boolean);
-                return [jpg, thumb, png].filter(Boolean);
+                if (this.modalFormat === 'png') return [png, webp, thumb, jpg].filter(Boolean);
+                return [jpg, thumb, png, webp].filter(Boolean);
             }
-            if (this.preferPng) return [png, thumb, jpg].filter(Boolean);
-            return [thumb, png, jpg].filter(Boolean);
+            if (this.preferPng) return [webp, png, thumb, jpg].filter(Boolean);
+            return [thumb, webp, png, jpg].filter(Boolean);
         },
 
         _activeAngleAsset(angle, scope = 'grid') {
@@ -595,7 +596,7 @@ function catalogApp() {
 
         isAngleCutout(angle, scope = 'grid') {
             const asset = this._activeAngleAsset(angle, scope);
-            return !!asset && asset.kind === 'png';
+            return !!asset && (asset.kind === 'png' || asset.kind === 'webp');
         },
 
         onAngleImgError(angle, scope = 'grid') {

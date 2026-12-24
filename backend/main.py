@@ -105,6 +105,7 @@ def _compute_angle_version(angle_dict: dict) -> int:
         (ORIGINALS_DIR, "jpg_path"),
         (ORIGINALS_DIR, "png_path"),
         (THUMBS_DIR, "thumb_path"),
+        (THUMBS_DIR, "thumb_webp_path"),
     ):
         rel = angle_dict.get(key)
         if rel:
@@ -420,7 +421,7 @@ def rename_product_series(
         # Строим план переноса файлов и проверяем отсутствие конфликтов на диске
         move_plan: list[tuple[str, str, str]] = []  # (base_dir, old_abs, new_abs)
         old_abs_set: set[str] = set()
-        angle_updates: list[tuple[str | None, str | None, str | None, int]] = []
+        angle_updates: list[tuple[str | None, str | None, str | None, str | None, int]] = []
 
         for a in angles:
             new_jpg = (
@@ -438,12 +439,18 @@ def rename_product_series(
                 if a["thumb_path"]
                 else None
             )
-            angle_updates.append((new_jpg, new_png, new_thumb, a["id"]))
+            new_thumb_webp = (
+                build_angle_rel_path(meta["cat1"], meta["sku"], a["angle_num"], "webp")
+                if a.get("thumb_webp_path")
+                else None
+            )
+            angle_updates.append((new_jpg, new_png, new_thumb, new_thumb_webp, a["id"]))
 
             for base_dir, old_rel, new_rel in (
                 (ORIGINALS_DIR, a["jpg_path"], new_jpg),
                 (ORIGINALS_DIR, a["png_path"], new_png),
                 (THUMBS_DIR, a["thumb_path"], new_thumb),
+                (THUMBS_DIR, a.get("thumb_webp_path"), new_thumb_webp),
             ):
                 if old_rel and new_rel and old_rel != new_rel:
                     old_abs = os.path.join(base_dir, old_rel)
@@ -478,7 +485,7 @@ def rename_product_series(
             (meta["sku"], meta["sku_norm"], meta["cat1"], meta["cat2"], meta["cat3"], now_ts, product_id),
         )
         cur.executemany(
-            "UPDATE media_angles SET jpg_path = ?, png_path = ?, thumb_path = ? WHERE id = ?",
+            "UPDATE media_angles SET jpg_path = ?, png_path = ?, thumb_path = ?, thumb_webp_path = ? WHERE id = ?",
             angle_updates,
         )
         log_activity(
@@ -580,7 +587,7 @@ def delete_product_series(
             raise HTTPException(status_code=404, detail="Товар не найден")
 
         cur.execute(
-            "SELECT jpg_path, png_path, thumb_path FROM media_angles WHERE product_id = ?",
+            "SELECT jpg_path, png_path, thumb_path, thumb_webp_path FROM media_angles WHERE product_id = ?",
             (product_id,),
         )
         angles = cur.fetchall()
@@ -603,6 +610,7 @@ def delete_product_series(
             (ORIGINALS_DIR, "jpg_path"),
             (ORIGINALS_DIR, "png_path"),
             (THUMBS_DIR, "thumb_path"),
+            (THUMBS_DIR, "thumb_webp_path"),
         ):
             rel_path = a[rel_key]
             if rel_path:
@@ -681,6 +689,7 @@ def delete_single_angle(
         (ORIGINALS_DIR, "jpg_path"),
         (ORIGINALS_DIR, "png_path"),
         (THUMBS_DIR, "thumb_path"),
+        (THUMBS_DIR, "thumb_webp_path"),
     ):
         rel_path = angle[rel_key]
         if rel_path:

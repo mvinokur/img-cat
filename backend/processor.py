@@ -8,6 +8,13 @@ from PIL import Image
 from database import get_db, log_activity
 from config import ORIGINALS_DIR, THUMBS_DIR, ALLOWED_ROOT_PREFIXES
 
+THUMB_JPG_BOX = (420, 420)
+THUMB_WEBP_BOX = (640, 640)  # Для 2560×1920 (4:3) и 2560×1919 даёт ровно 640×480 (ровно ÷4)
+THUMB_WEBP_QUALITY = 82
+THUMB_WEBP_ALPHA_QUALITY = 92
+THUMB_WEBP_METHOD = 4
+_RESAMPLE_LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
+
 
 def make_safe_sku(sku: str) -> str:
     return re.sub(r'[^\w\-. ]', '_', sku).strip()
@@ -95,15 +102,52 @@ def _validate_image_bytes(file_bytes: bytes) -> None:
 
 def make_thumbnail_to_path(file_bytes: bytes, dest_path: str) -> None:
     with Image.open(io.BytesIO(file_bytes)) as img:
-        if img.mode in ("RGBA", "LA", "P"):
+        if img.mode in ("RGBA", "LA", "PA") or (img.mode == "P" and "transparency" in img.info):
             rgba = img.convert("RGBA")
             bg = Image.new("RGB", rgba.size, (248, 250, 252))
             bg.paste(rgba, mask=rgba.split()[3])
             img = bg
         else:
             img = img.convert("RGB")
-        img.thumbnail((420, 420))
+        img.thumbnail(THUMB_JPG_BOX, _RESAMPLE_LANCZOS)
         img.save(dest_path, "JPEG", quality=82)
+
+
+def make_webp_thumbnail_to_path(file_bytes: bytes, dest_path: str) -> tuple[int, int]:
+    """Создаёт лёгкое WebP-превью с сохранением прозрачности (640×480 для 2560×1920/1919)."""
+    with Image.open(io.BytesIO(file_bytes)) as img:
+        has_alpha = img.mode in ("RGBA", "LA", "PA") or (
+            img.mode == "P" and "transparency" in img.info
+        )
+        img = img.convert("RGBA" if has_alpha else "RGB")
+        img.thumbnail(THUMB_WEBP_BOX, _RESAMPLE_LANCZOS)
+        img.save(
+            dest_path,
+            "WEBP",
+            quality=THUMB_WEBP_QUALITY,
+            alpha_quality=THUMB_WEBP_ALPHA_QUALITY,
+            method=THUMB_WEBP_METHOD,
+        )
+        return img.size
+
+
+def _ensure_dir_readable(dir_path: str, stop_dir: str) -> None:
+    os.makedirs(dir_path, exist_ok=True)
+    real_stop = os.path.realpath(stop_dir)
+    cur_dir = os.path.realpath(dir_path)
+    while True:
+        try:
+            mode = os.stat(cur_dir).st_mode
+            if (mode & 0o555) != 0o555:
+                os.chmod(cur_dir, mode | 0o755)
+        except OSError:
+            pass
+        if cur_dir == real_stop or os.path.commonpath([real_stop, cur_dir]) != real_stop:
+            break
+        parent = os.path.dirname(cur_dir)
+        if parent == cur_dir:
+            break
+        cur_dir = parent
 
 
 def _safe_remove(path: str | None) -> None:
@@ -130,6 +174,7 @@ def process_single_file(
     conn = get_db()
     tmp_orig_path = None
     tmp_thumb_path = None
+    tmp_thumb_webp_path = None
     try:
         cur = conn.cursor()
 
@@ -142,7 +187,7 @@ def process_single_file(
         angle_row = None
         if product_id is not None:
             cur.execute("""
-                SELECT id, jpg_path, jpg_mtime, png_path, png_mtime, thumb_path
+                SELECT id, jpg_path, jpg_mtime, png_path, png_mtime, thumb_path, thumb_webp_path
                 FROM media_angles WHERE product_id = ? AND angle_num = ?
             """, (product_id, parsed["angle_num"]))
             angle_row = cur.fetchone()
@@ -171,6 +216,8 @@ def process_single_file(
             or not angle_row["jpg_path"]
             or not existing_thumb_exists
         )
+        existing_thumb_webp = angle_row["thumb_webp_path"] if angle_row else None
+        need_thumb_webp = ext == "png"
 
         # Сначала проверяем картинку (не создавая пустых папок и записей в БД при ошибке)
         try:
@@ -182,8 +229,11 @@ def process_single_file(
         new_thumb_rel_path = build_angle_rel_path(canonical_cat1, canonical_sku, parsed["angle_num"], "jpg")
         full_thumb_path = os.path.join(THUMBS_DIR, new_thumb_rel_path)
 
+        new_thumb_webp_rel_path = build_angle_rel_path(canonical_cat1, canonical_sku, parsed["angle_num"], "webp")
+        full_thumb_webp_path = os.path.join(THUMBS_DIR, new_thumb_webp_rel_path)
+
         if need_thumb:
-            os.makedirs(os.path.dirname(full_thumb_path), exist_ok=True)
+            _ensure_dir_readable(os.path.dirname(full_thumb_path), THUMBS_DIR)
             fd_t, tmp_thumb_path = tempfile.mkstemp(
                 prefix=".tmp_thumb_", suffix=".jpg", dir=os.path.dirname(full_thumb_path)
             )
@@ -196,7 +246,21 @@ def process_single_file(
             os.chmod(tmp_thumb_path, 0o644)
             os.utime(tmp_thumb_path, (mtime, mtime))
 
-        os.makedirs(os.path.dirname(full_file_path), exist_ok=True)
+        if need_thumb_webp:
+            _ensure_dir_readable(os.path.dirname(full_thumb_webp_path), THUMBS_DIR)
+            fd_w, tmp_thumb_webp_path = tempfile.mkstemp(
+                prefix=".tmp_webp_", suffix=".webp", dir=os.path.dirname(full_thumb_webp_path)
+            )
+            os.close(fd_w)
+            try:
+                make_webp_thumbnail_to_path(file_bytes, tmp_thumb_webp_path)
+            except Exception as e:
+                report["rejected"].append(f"{display_name} (ошибка генерации WebP-превью: {e})")
+                return
+            os.chmod(tmp_thumb_webp_path, 0o644)
+            os.utime(tmp_thumb_webp_path, (mtime, mtime))
+
+        _ensure_dir_readable(os.path.dirname(full_file_path), ORIGINALS_DIR)
         fd_o, tmp_orig_path = tempfile.mkstemp(
             prefix=".tmp_orig_", suffix=f".{ext}", dir=os.path.dirname(full_file_path)
         )
@@ -206,6 +270,7 @@ def process_single_file(
         os.utime(tmp_orig_path, (mtime, mtime))
 
         final_thumb_rel_path = new_thumb_rel_path if need_thumb else existing_thumb
+        final_thumb_webp_rel_path = new_thumb_webp_rel_path if need_thumb_webp else existing_thumb_webp
         old_rel_path = angle_row[f"{ext}_path"] if angle_row else None
         now_ts = time.time()
 
@@ -218,14 +283,14 @@ def process_single_file(
 
         if not angle_row:
             cur.execute(f"""
-                INSERT INTO media_angles (product_id, angle_num, {ext}_path, {ext}_mtime, thumb_path, sort_order)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (product_id, parsed["angle_num"], rel_file_path, mtime, final_thumb_rel_path, parsed["angle_num"]))
+                INSERT INTO media_angles (product_id, angle_num, {ext}_path, {ext}_mtime, thumb_path, thumb_webp_path, sort_order)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (product_id, parsed["angle_num"], rel_file_path, mtime, final_thumb_rel_path, final_thumb_webp_rel_path, parsed["angle_num"]))
         else:
             cur.execute(f"""
-                UPDATE media_angles SET {ext}_path = ?, {ext}_mtime = ?, thumb_path = ?
+                UPDATE media_angles SET {ext}_path = ?, {ext}_mtime = ?, thumb_path = ?, thumb_webp_path = ?
                 WHERE id = ?
-            """, (rel_file_path, mtime, final_thumb_rel_path, angle_row["id"]))
+            """, (rel_file_path, mtime, final_thumb_rel_path, final_thumb_webp_rel_path, angle_row["id"]))
 
         cur.execute("UPDATE products SET updated_at = ? WHERE id = ?", (now_ts, product_id))
 
@@ -255,6 +320,9 @@ def process_single_file(
         if tmp_thumb_path is not None:
             os.replace(tmp_thumb_path, full_thumb_path)
             tmp_thumb_path = None
+        if tmp_thumb_webp_path is not None:
+            os.replace(tmp_thumb_webp_path, full_thumb_webp_path)
+            tmp_thumb_webp_path = None
 
         conn.commit()
 
@@ -263,6 +331,8 @@ def process_single_file(
             _safe_remove(os.path.join(ORIGINALS_DIR, old_rel_path))
         if need_thumb and existing_thumb and existing_thumb != final_thumb_rel_path:
             _safe_remove(os.path.join(THUMBS_DIR, existing_thumb))
+        if need_thumb_webp and existing_thumb_webp and existing_thumb_webp != final_thumb_webp_rel_path:
+            _safe_remove(os.path.join(THUMBS_DIR, existing_thumb_webp))
 
         action_label = "Обновлен (новая версия)" if is_update else "Добавлен"
         report["uploaded"].append(f"{display_name} — {action_label}")
@@ -272,4 +342,5 @@ def process_single_file(
     finally:
         _safe_remove(tmp_orig_path)
         _safe_remove(tmp_thumb_path)
+        _safe_remove(tmp_thumb_webp_path)
         conn.close()
