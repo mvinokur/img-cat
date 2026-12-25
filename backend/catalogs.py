@@ -20,7 +20,7 @@ except ImportError:
     PYPDF_AVAILABLE = False
 
 _INVISIBLE_RE = re.compile(r"[\uFEFF\u200B-\u200F\u2060\uFFFD\x00-\x1F\x7F-\x9F]")
-_PDF_NAME_RE = re.compile(r"^\(([^)]+)\)_(.+?)\.pdf$", re.IGNORECASE)
+_PDF_NAME_RE = re.compile(r"^\(([^)]+)\)_(.+?)(?:_+\[([^\]]*)\])?\.pdf$", re.IGNORECASE)
 _TEMP_SUFFIXES = (".tmp", ".part", ".crdownload", ".swp", ".bak")
 
 _sync_lock = threading.Lock()
@@ -75,14 +75,17 @@ def format_file_size(num_bytes: int | None) -> str:
 
 
 def make_safe_segment(text: str) -> str:
-    safe = re.sub(r'[^\w\-. ()]+', "_", text).strip()
+    safe = re.sub(r'[^\w\-. (),]+', "_", text).strip()
+    safe = re.sub(r'_+', "_", safe).strip(" .")
     return safe or "section"
 
 
 def parse_catalog_filename(filename: str) -> dict | None:
     """
-    Разбирает имя файла вида '(Раздел)_Серия.pdf' строго по ПЕРВОМУ подчёркиванию после ')'.
-    Исходное имя файла сохраняется отдельно для точного обращения к файловой системе.
+    Разбирает имя файла вида '(Раздел)_Серия.pdf' или '(Раздел)_Серия_[Описание].pdf'.
+    Раздел отделяется по ПЕРВОМУ подчёркиванию после ')', внутренние подчёркивания
+    в серии (например, QBY_BFD) сохраняются, а необязательное описание берётся из
+    завершающего блока '_[...]'. Исходное имя сохраняется для доступа к файлу.
     """
     if "/" in filename or "\\" in filename or "\x00" in filename:
         return None
@@ -100,8 +103,9 @@ def parse_catalog_filename(filename: str) -> dict | None:
         return None
 
     section = clean_invisible(match.group(1))
-    # Берём всё после первого '_' до '.pdf', сохраняя внутренние подчёркивания (например, QBY_BFD)
     series = clean_invisible(match.group(2))
+    raw_desc = match.group(3)
+    description = clean_invisible(raw_desc) if raw_desc is not None else ""
     if not section or not series:
         return None
 
@@ -113,6 +117,8 @@ def parse_catalog_filename(filename: str) -> dict | None:
         "section_norm": section.upper(),
         "series": series,
         "series_norm": series.upper(),
+        "description": description,
+        "description_norm": description.upper(),
     }
 
 
@@ -183,6 +189,8 @@ def _count_pdf_pages(full_path: str) -> tuple[int | None, str | None]:
 
 def _serialize_catalog_row(row) -> dict:
     d = dict(row)
+    d["description"] = d.get("description") or ""
+    d["description_norm"] = d.get("description_norm") or ""
     d["display_title"] = f"Серия {d['series']}"
     d["size_human"] = format_file_size(d.get("file_size"))
     d["version"] = int(d.get("file_mtime") or 0)
@@ -233,6 +241,7 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
             "pypdf_available": PYPDF_AVAILABLE,
             "added": [],
             "updated": [],
+            "renamed": [],
             "removed": [],
             "invalid": [],
             "errors": [],
@@ -284,7 +293,7 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
                     parsed = parse_catalog_filename(name)
                     if not parsed:
                         report["invalid"].append(
-                            f"{clean_invisible(name)} (ожидается формат (Раздел)_Серия.pdf)"
+                            f"{clean_invisible(name)} (ожидается формат (Раздел)_Серия.pdf или (Раздел)_Серия_[Описание].pdf)"
                         )
                         continue
 
@@ -302,9 +311,34 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
             db_rows = {r["filename"]: dict(r) for r in cur.fetchall()}
             is_initial_import = len(db_rows) == 0
 
-            # 1. Добавляем новые и обновляем изменённые файлы
+            # Подготовка бесшовного сопоставления переименованных файлов (например, добавили _[Описание])
+            # Совпадение по (section_norm, series_norm) считается валидным только при однозначной паре 1-к-1.
+            unmatched_db_by_key: dict[tuple[str, str], list[str]] = {}
+            for old_fname, row in db_rows.items():
+                if old_fname not in disk_entries and old_fname not in skip_delete_names:
+                    key = (row["section_norm"], row["series_norm"])
+                    unmatched_db_by_key.setdefault(key, []).append(old_fname)
+
+            unmatched_disk_by_key: dict[tuple[str, str], list[str]] = {}
+            for new_fname, (_, parsed, _) in disk_entries.items():
+                if new_fname not in db_rows:
+                    key = (parsed["section_norm"], parsed["series_norm"])
+                    unmatched_disk_by_key.setdefault(key, []).append(new_fname)
+
+            rename_map: dict[str, str] = {}  # new_fname -> old_fname
+            matched_old_fnames: set[str] = set()
+            for key, new_list in unmatched_disk_by_key.items():
+                old_list = unmatched_db_by_key.get(key)
+                if old_list and len(new_list) == 1 and len(old_list) == 1:
+                    rename_map[new_list[0]] = old_list[0]
+                    matched_old_fnames.add(old_list[0])
+
+            renamed_log_items: list[tuple[int, dict]] = []
+
+            # 1. Добавляем новые, перепривязываем переименованные и обновляем изменённые файлы
             for fname, (full_path, parsed, st) in sorted(disk_entries.items()):
-                existing = db_rows.get(fname)
+                was_renamed = fname in rename_map
+                existing = db_rows.get(rename_map[fname]) if was_renamed else db_rows.get(fname)
                 file_size = int(st.st_size)
                 file_mtime = float(st.st_mtime)
 
@@ -318,9 +352,10 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
                         """
                         INSERT INTO catalog_pdfs (
                             filename, download_name, section, section_norm, series, series_norm,
+                            description, description_norm,
                             file_size, file_mtime, page_count, change_type, last_change_at, created_at, updated_at
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?)
                         """,
                         (
                             fname,
@@ -329,6 +364,8 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
                             parsed["section_norm"],
                             parsed["series"],
                             parsed["series_norm"],
+                            parsed["description"],
+                            parsed["description_norm"],
                             file_size,
                             file_mtime,
                             page_count,
@@ -359,9 +396,12 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
                     or abs(float(existing["file_mtime"]) - file_mtime) > 1.0
                 )
                 meta_changed = (
-                    existing["download_name"] != parsed["download_name"]
+                    was_renamed
+                    or existing["download_name"] != parsed["download_name"]
                     or existing["section"] != parsed["section"]
                     or existing["series"] != parsed["series"]
+                    or (existing.get("description") or "") != parsed["description"]
+                    or (existing.get("description_norm") or "") != parsed["description_norm"]
                 )
                 need_page_backfill = (
                     not file_changed and existing["page_count"] is None and PYPDF_AVAILABLE
@@ -375,17 +415,21 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
                     cur.execute(
                         """
                         UPDATE catalog_pdfs
-                        SET download_name = ?, section = ?, section_norm = ?, series = ?, series_norm = ?,
+                        SET filename = ?, download_name = ?, section = ?, section_norm = ?,
+                            series = ?, series_norm = ?, description = ?, description_norm = ?,
                             file_size = ?, file_mtime = ?, page_count = ?,
                             change_type = 'updated', last_change_at = ?, updated_at = ?
                         WHERE id = ?
                         """,
                         (
+                            fname,
                             parsed["download_name"],
                             parsed["section"],
                             parsed["section_norm"],
                             parsed["series"],
                             parsed["series_norm"],
+                            parsed["description"],
+                            parsed["description_norm"],
                             file_size,
                             file_mtime,
                             page_count,
@@ -419,24 +463,60 @@ def sync_catalogs(username: str = "auto", force: bool = False) -> dict:
                     cur.execute(
                         """
                         UPDATE catalog_pdfs
-                        SET download_name = ?, section = ?, section_norm = ?, series = ?, series_norm = ?,
+                        SET filename = ?, download_name = ?, section = ?, section_norm = ?,
+                            series = ?, series_norm = ?, description = ?, description_norm = ?,
                             page_count = ?
                         WHERE id = ?
                         """,
                         (
+                            fname,
                             parsed["download_name"],
                             parsed["section"],
                             parsed["section_norm"],
                             parsed["series"],
                             parsed["series_norm"],
+                            parsed["description"],
+                            parsed["description_norm"],
                             page_count,
                             existing["id"],
                         ),
                     )
+                    if was_renamed:
+                        desc_note = f"[{parsed['description']}]" if parsed["description"] else "без описания"
+                        report["renamed"].append(f"{parsed['download_name']} — {desc_note}")
+                        renamed_log_items.append((existing["id"], parsed))
 
-            # 2. Удаляем из БД записи для файлов, которых больше нет в папке
+            # Логируем переименования аккуратно, чтобы массовая миграция не засоряла журнал
+            if len(renamed_log_items) > 5:
+                log_activity(
+                    conn,
+                    action="catalog_renamed",
+                    username=username,
+                    sku="Миграция имён PDF",
+                    message=f"Обновлены имена/описания файлов: {len(renamed_log_items)} шт. (корзины и ID сохранены)",
+                    fmt="PDF",
+                    created_at=now_ts,
+                    entity_type="catalog",
+                    catalog_id=None,
+                )
+            else:
+                for cat_id, parsed_item in renamed_log_items:
+                    desc_note = parsed_item["description"] or "без описания"
+                    log_activity(
+                        conn,
+                        action="catalog_renamed",
+                        username=username,
+                        sku=f"Серия {parsed_item['series']}",
+                        message=f"Обновлено имя файла ({parsed_item['section']}: {desc_note})",
+                        fmt="PDF",
+                        created_at=now_ts,
+                        entity_type="catalog",
+                        catalog_id=cat_id,
+                    )
+
+            # 2. Удаляем из БД записи для файлов, которых больше нет в папке (и не переименованы)
             for fname, existing in db_rows.items():
-                if fname not in disk_entries and fname not in skip_delete_names:
+                if fname not in disk_entries and fname not in skip_delete_names and fname not in matched_old_fnames:
                     cur.execute("DELETE FROM catalog_pdfs WHERE id = ?", (existing["id"],))
                     log_activity(
                         conn,

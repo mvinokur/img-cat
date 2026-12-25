@@ -277,7 +277,7 @@
                                 type="text"
                                 x-model="catalogSearchQuery"
                                 @input.debounce.250ms="catalogPage = 1; fetchCatalogs()"
-                                placeholder="Поиск по серии или разделу..."
+                                placeholder="Поиск по серии, разделу или описанию..."
                                 class="glass-input glass-input-pdf w-full rounded-xl pl-10 pr-12 py-2 text-sm outline-none"
                             >
                             <span x-show="!catalogSearchQuery" class="kbd-cap hidden lg:inline-flex items-center absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">/</span>
@@ -832,6 +832,8 @@
                                         type="button"
                                         draggable="false"
                                         @click="onRecentCatalogClick(cat)"
+                                        @mouseenter="showPdfTooltip(cat, $event)"
+                                        @mouseleave="hidePdfTooltip()"
                                         :class="carouselDragging ? 'cursor-grabbing' : 'cursor-pointer'"
                                         class="w-[166px] shrink-0 text-left rounded-xl overflow-hidden transition-all duration-300 group flex flex-col border border-white/[0.08] bg-white/[0.035] hover:border-rose-400/45 hover:-translate-y-1 hover:shadow-[0_14px_28px_-14px_rgba(0,0,0,0.85),0_0_20px_-10px_rgba(244,63,94,0.40)]"
                                     >
@@ -852,7 +854,7 @@
                                             <span class="absolute bottom-1.5 right-1.5 bg-slate-950/70 backdrop-blur-md border border-white/15 text-slate-100 font-mono text-[10px] px-1.5 py-0.5 rounded-md z-[2] leading-none" x-text="formatPagesShort(cat.page_count)"></span>
                                         </div>
                                         <div class="p-2.5 flex-1 flex flex-col justify-between gap-1">
-                                            <div class="text-[11px] font-semibold text-slate-100 truncate group-hover:text-rose-300 transition" :title="cat.display_title" x-text="cat.display_title"></div>
+                                            <div class="text-[11px] font-semibold text-slate-100 truncate group-hover:text-rose-300 transition" :title="cat.description ? '' : cat.display_title" x-text="cat.display_title"></div>
                                             <div class="flex items-center justify-between gap-1 text-[10px] font-mono text-slate-400">
                                                 <span class="truncate" x-text="formatShortDate(cat.last_change_at || cat.file_mtime)"></span>
                                                 <span class="truncate shrink-0 text-slate-500" x-text="cat.size_human"></span>
@@ -934,6 +936,11 @@
 
                             <span class="h-4 w-px bg-white/10 hidden md:inline-block"></span>
 
+                            <button type="button" @click="openCatalogMap()" class="glass-btn px-2.5 py-1.5 rounded-xl font-medium flex items-center gap-1.5">
+                                <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="4" rx="1"/><rect x="3" y="17" width="6" height="4" rx="1"/><rect x="15" y="17" width="6" height="4" rx="1"/><path d="M12 7v5"/><path d="M6 17v-3a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/></svg>
+                                <span class="hidden sm:inline">Карта каталога</span>
+                                <span class="sm:hidden">Карта</span>
+                            </button>
                             <button type="button" @click="openFullCatalogModal()" class="glass-btn px-2.5 py-1.5 rounded-xl font-medium flex items-center gap-1.5">
                                 <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
                                 <span class="hidden sm:inline">Скачать полный каталог</span>
@@ -1079,7 +1086,7 @@
                                 style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 218px), 1fr));"
                             >
                                 <template x-for="(cat, index) in catalogItems" :key="cat.id">
-                                    <div class="glass-card glass-card-pdf glass-spot rounded-2xl flex flex-col group" :style="'--stagger:' + Math.min(index, 16)">
+                                    <div class="glass-card glass-card-pdf glass-spot rounded-2xl flex flex-col group" :style="'--stagger:' + Math.min(index, 16)" @mouseenter="showPdfTooltip(cat, $event)" @mouseleave="hidePdfTooltip()">
                                         <!-- 3D Liquid-Glass PDF Folio Stage -->
                                         <div @click="openCatalogPreview(cat)" class="glass-stage stage-pdf aspect-square relative cursor-pointer overflow-hidden flex items-center justify-center border-b border-white/[0.07] p-5">
                                             <div class="pdf-folio relative w-[132px] h-[164px] flex items-center justify-center z-[1]">
@@ -1510,6 +1517,7 @@
                             <span class="text-slate-600 hidden md:inline">•</span>
                             <span class="font-mono whitespace-nowrap hidden md:inline" x-text="'изм. ' + formatDateTime(activeCatalog.file_mtime)"></span>
                         </div>
+                        <div x-show="activeCatalog.description" class="w-full text-[11px] text-slate-300/90 leading-snug line-clamp-2 mt-0.5" :title="activeCatalog.description" x-text="activeCatalog.description"></div>
                     </div>
                     <div class="flex flex-wrap items-center gap-1.5 shrink-0">
                         <a :href="catalogFileUrl(activeCatalog)" target="_blank" rel="noopener" class="glass-btn px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap">
@@ -1564,6 +1572,7 @@
                         <div class="min-w-0">
                             <div class="font-bold text-slate-100 break-words" x-text="item.display_title || ('Серия ' + item.series)"></div>
                             <div class="text-slate-400 truncate mt-0.5" x-text="item.section"></div>
+                            <div x-show="item.description" class="text-[11px] text-slate-300/80 truncate mt-0.5" :title="item.description" x-text="item.description"></div>
                             <div class="text-[11px] font-mono text-slate-500 mt-0.5" x-text="formatPagesShort(item.page_count) + ' • ' + (item.size_human || formatBytes(item.file_size))"></div>
                         </div>
                         <button @click="removeFromCatalogCart(item.catalog_id)" class="text-rose-300 hover:text-rose-200 hover:bg-rose-500/15 px-2.5 py-1.5 rounded-lg shrink-0 font-medium transition">Убрать</button>
@@ -1620,10 +1629,11 @@
                     <button @click="catalogSyncReport = null" class="glass-btn p-1.5 rounded-xl text-slate-300 hover:text-white"><svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
                 </div>
                 <div class="overflow-y-auto space-y-3 text-xs thin-scroll pr-1">
-                    <div class="grid grid-cols-4 gap-2 text-center">
+                    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
                         <div class="bg-white/[0.04] border border-white/[0.08] rounded-xl py-2.5 px-2"><div class="text-[10px] text-slate-400">Всего</div><strong class="font-mono text-sm text-white" x-text="catalogSyncReport.total ?? 0"></strong></div>
                         <div class="pill-emerald rounded-xl py-2.5 px-2"><div class="text-[10px] opacity-80">Добавлено</div><strong class="font-mono text-sm" x-text="catalogSyncReport.added?.length || 0"></strong></div>
                         <div class="pill-sky rounded-xl py-2.5 px-2"><div class="text-[10px] opacity-80">Обновлено</div><strong class="font-mono text-sm" x-text="catalogSyncReport.updated?.length || 0"></strong></div>
+                        <div class="pill-violet rounded-xl py-2.5 px-2"><div class="text-[10px] opacity-80">Переим.</div><strong class="font-mono text-sm" x-text="catalogSyncReport.renamed?.length || 0"></strong></div>
                         <div class="pill-rose rounded-xl py-2.5 px-2"><div class="text-[10px] opacity-80">Удалено</div><strong class="font-mono text-sm" x-text="catalogSyncReport.removed?.length || 0"></strong></div>
                     </div>
 
@@ -1637,6 +1647,10 @@
                     <div x-show="catalogSyncReport.updated?.length > 0" class="pill-sky rounded-xl p-3">
                         <div class="font-bold mb-1">Обновлено</div>
                         <ul class="list-disc pl-4 space-y-0.5 opacity-90"><template x-for="x in catalogSyncReport.updated"><li x-text="x"></li></template></ul>
+                    </div>
+                    <div x-show="catalogSyncReport.renamed?.length > 0" class="pill-violet rounded-xl p-3">
+                        <div class="font-bold mb-1">Переименовано (ID и корзины сохранены)</div>
+                        <ul class="list-disc pl-4 space-y-0.5 opacity-90"><template x-for="x in catalogSyncReport.renamed"><li x-text="x"></li></template></ul>
                     </div>
                     <div x-show="catalogSyncReport.removed?.length > 0" class="pill-slate rounded-xl p-3">
                         <div class="font-bold mb-1">Удалено (файла нет на диске)</div>
@@ -1661,7 +1675,7 @@
                     <div x-show="catalogSyncReport.full_catalog_event === 'removed'" class="pill-slate rounded-xl p-3">
                         <div class="font-bold">Полный каталог удалён с диска</div>
                     </div>
-                    <p x-show="!(catalogSyncReport.added?.length || catalogSyncReport.updated?.length || catalogSyncReport.removed?.length || catalogSyncReport.invalid?.length || catalogSyncReport.errors?.length || catalogSyncReport.full_catalog_event)" class="text-center text-slate-400 py-3">
+                    <p x-show="!(catalogSyncReport.added?.length || catalogSyncReport.updated?.length || catalogSyncReport.renamed?.length || catalogSyncReport.removed?.length || catalogSyncReport.invalid?.length || catalogSyncReport.errors?.length || catalogSyncReport.full_catalog_event)" class="text-center text-slate-400 py-3">
                         Изменений в папке каталогов не обнаружено.
                     </p>
                 </div>
@@ -1670,6 +1684,129 @@
                 </div>
             </div>
         </template>
+    </div>
+
+    <!-- ==================== МОДАЛЬНОЕ ОКНО: КАРТА КАТАЛОГА ==================== -->
+    <div data-block="modal-catalog-map" x-show="catalogMapOpen" x-cloak class="modal-backdrop fixed inset-0 z-[38] flex items-center justify-center p-2.5 sm:p-4 overscroll-contain" @click.self="catalogMapOpen = false" @wheel.self.prevent @touchmove.self.prevent>
+        <div class="glass-modal modal-surface rounded-3xl max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <!-- Шапка карты -->
+            <div class="px-5 sm:px-6 py-4 border-b border-white/[0.09] flex items-center justify-between gap-3 shrink-0">
+                <div class="flex items-center gap-3 min-w-0">
+                    <span class="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-400/25 text-rose-300 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="4" rx="1"/><rect x="3" y="17" width="6" height="4" rx="1"/><rect x="15" y="17" width="6" height="4" rx="1"/><path d="M12 7v5"/><path d="M6 17v-3a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/></svg>
+                    </span>
+                    <div class="min-w-0">
+                        <h3 class="text-base sm:text-lg font-bold text-white leading-tight">Карта каталога</h3>
+                        <p class="text-[11px] sm:text-xs font-mono text-slate-400 mt-0.5" x-text="'Разделов: ' + catalogMapStats.total_sections + ' • Групп: ' + catalogMapStats.total_groups + ' • Серий: ' + catalogMapStats.total_catalogs"></p>
+                    </div>
+                </div>
+                <button type="button" @click="catalogMapOpen = false" class="glass-btn p-1.5 rounded-xl text-slate-300 hover:text-white shrink-0" title="Закрыть (Esc)">
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <!-- Панель фильтра и управления -->
+            <div class="px-5 sm:px-6 py-3 border-b border-white/[0.07] bg-black/20 flex flex-wrap items-center gap-2 shrink-0">
+                <div class="relative flex-1 min-w-[200px]">
+                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
+                        <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                    </span>
+                    <input
+                        type="text"
+                        x-model="catalogMapQuery"
+                        placeholder="Фильтр по разделу, описанию или серии..."
+                        class="glass-input glass-input-pdf w-full rounded-xl pl-9 pr-8 py-2 text-xs sm:text-sm outline-none"
+                    >
+                    <button x-show="catalogMapQuery" @click="catalogMapQuery = ''" title="Очистить" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition">
+                        <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <button type="button" @click="expandAllMapSections(true)" class="glass-btn px-2.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap">Развернуть все</button>
+                <button type="button" @click="expandAllMapSections(false)" class="glass-btn px-2.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap">Свернуть все</button>
+                <button type="button" @click="fetchCatalogMap()" :disabled="catalogMapLoading" class="glass-btn p-2 rounded-xl text-slate-300 hover:text-white disabled:opacity-50" title="Обновить карту">
+                    <span :class="catalogMapLoading ? 'animate-spin inline-flex' : 'inline-flex'"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg></span>
+                </button>
+            </div>
+
+            <!-- Дерево разделов → описаний → серий -->
+            <div class="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 space-y-3 thin-scroll">
+                <div x-show="catalogMapLoading && catalogMapSections.length === 0" class="space-y-3">
+                    <div class="h-16 rounded-2xl skeleton-shimmer"></div>
+                    <div class="h-24 rounded-2xl skeleton-shimmer"></div>
+                </div>
+
+                <div x-show="catalogMapError" class="pill-rose rounded-2xl p-4 text-xs sm:text-sm" x-text="'Не удалось загрузить карту: ' + catalogMapError"></div>
+
+                <div x-show="!catalogMapLoading && !catalogMapError && filteredCatalogMapSections.length === 0" class="text-center text-slate-400 py-14 text-sm">
+                    По вашему запросу ничего не найдено.
+                </div>
+
+                <template x-for="sec in filteredCatalogMapSections" :key="'map-sec-' + sec.name">
+                    <section class="rounded-2xl border border-white/[0.08] bg-white/[0.035] overflow-hidden">
+                        <button
+                            type="button"
+                            @click="toggleMapSection(sec.name)"
+                            class="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] transition"
+                        >
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span
+                                    class="text-slate-400 transition-transform duration-150 shrink-0"
+                                    :class="isMapSectionExpanded(sec.name) ? 'rotate-90' : ''"
+                                >
+                                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                                </span>
+                                <span class="font-bold text-sm sm:text-[15px] text-white truncate" x-text="sec.name"></span>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0 text-[11px] font-mono">
+                                <span class="pill-slate px-2 py-0.5 rounded-md" x-text="sec.groups.length + ' гр.'"></span>
+                                <span class="pill-rose px-2 py-0.5 rounded-md" x-text="sec.count + ' сер.'"></span>
+                                <span class="hidden sm:inline text-slate-400" x-text="sec.total_pages + ' стр.'"></span>
+                            </div>
+                        </button>
+
+                        <div x-show="isMapSectionExpanded(sec.name)" class="px-4 pb-4 pt-1 border-t border-white/[0.06] divide-y divide-white/[0.05]">
+                            <template x-for="grp in sec.groups" :key="'map-grp-' + sec.name + '-' + grp.description">
+                                <div class="py-3 first:pt-2.5 last:pb-0 space-y-2">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div
+                                            class="text-xs sm:text-[13px] font-semibold leading-snug"
+                                            :class="grp.has_description ? 'text-slate-200' : 'text-slate-400 italic'"
+                                            x-text="grp.description"
+                                        ></div>
+                                        <span class="font-mono text-[10px] text-slate-500 shrink-0 mt-0.5" x-text="grp.count"></span>
+                                    </div>
+                                    <div class="flex flex-wrap gap-1.5">
+                                        <template x-for="cat in grp.items" :key="'map-item-' + cat.id">
+                                            <div class="catalog-map-chip" :class="isCatalogInCart(cat.id) ? 'in-cart' : ''">
+                                                <button
+                                                    type="button"
+                                                    @click="openCatalogPreview(cat)"
+                                                    class="px-2.5 py-1 text-xs font-mono font-semibold text-slate-100 hover:text-rose-300 flex items-center gap-1.5 transition"
+                                                    :title="cat.display_title + ' • ' + formatPagesShort(cat.page_count) + ' • ' + cat.size_human"
+                                                >
+                                                    <span x-text="cat.series"></span>
+                                                    <span class="text-[10px] font-normal text-slate-400" x-text="formatPagesShort(cat.page_count)"></span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    @click.stop="toggleCatalogInCart(cat)"
+                                                    :title="isCatalogInCart(cat.id) ? 'Убрать из корзины PDF' : 'Добавить в корзину PDF'"
+                                                    class="px-1.5 py-1 border-l border-white/[0.08] text-slate-400 hover:text-white transition"
+                                                    :class="isCatalogInCart(cat.id) ? 'text-emerald-300' : ''"
+                                                >
+                                                    <span x-show="isCatalogInCart(cat.id)"><svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg></span>
+                                                    <span x-show="!isCatalogInCart(cat.id)"><svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>
+                                                </button>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </section>
+                </template>
+            </div>
+        </div>
     </div>
 
     <!-- ==================== МОДАЛЬНОЕ ОКНО: СКАЧАТЬ ПОЛНЫЙ КАТАЛОГ ==================== -->
@@ -1901,6 +2038,32 @@
     >
         <span class="toast-dot"></span>
         <span x-text="toastMessage"></span>
+    </div>
+
+    <!-- ==================== ПЛАВАЮЩАЯ ПОДСКАЗКА ОПИСАНИЯ PDF ==================== -->
+    <div
+        data-block="pdf-tooltip"
+        x-ref="pdfTooltipEl"
+        x-show="pdfTooltip.visible"
+        x-cloak
+        x-transition:enter="transition ease-out duration-150"
+        x-transition:enter-start="opacity-0 scale-95"
+        x-transition:enter-end="opacity-100 scale-100"
+        x-transition:leave="transition ease-in duration-100"
+        x-transition:leave-start="opacity-100 scale-100"
+        x-transition:leave-end="opacity-0"
+        class="pdf-tooltip"
+        :class="pdfTooltip.placement === 'bottom' ? 'is-bottom' : 'is-top'"
+        :style="'left:' + pdfTooltip.left + 'px; top:' + pdfTooltip.top + 'px; --tip-arrow-x:' + pdfTooltip.arrowX + 'px;'"
+        role="tooltip"
+    >
+        <span class="pdf-tooltip-arrow" aria-hidden="true"></span>
+        <div class="pdf-tooltip-head">
+            <span class="pdf-tooltip-badge">PDF</span>
+            <span class="pdf-tooltip-title" x-text="pdfTooltip.title"></span>
+        </div>
+        <div class="pdf-tooltip-section" x-show="pdfTooltip.section" x-text="pdfTooltip.section"></div>
+        <div class="pdf-tooltip-desc" x-text="pdfTooltip.text"></div>
     </div>
 
     </div><!-- /.app-shell -->

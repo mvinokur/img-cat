@@ -147,6 +147,8 @@ def init_db() -> None:
             section_norm TEXT NOT NULL,
             series TEXT NOT NULL,
             series_norm TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            description_norm TEXT NOT NULL DEFAULT '',
             file_size INTEGER NOT NULL DEFAULT 0,
             file_mtime REAL NOT NULL DEFAULT 0,
             page_count INTEGER,
@@ -156,6 +158,12 @@ def init_db() -> None:
             updated_at REAL NOT NULL DEFAULT 0
         )
         """)
+
+        catalog_cols = _table_columns(cur, "catalog_pdfs")
+        if "description" not in catalog_cols:
+            cur.execute("ALTER TABLE catalog_pdfs ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+        if "description_norm" not in catalog_cols:
+            cur.execute("ALTER TABLE catalog_pdfs ADD COLUMN description_norm TEXT NOT NULL DEFAULT ''")
 
         cur.execute("""
         CREATE TABLE IF NOT EXISTS full_catalog_meta (
@@ -202,6 +210,7 @@ def init_db() -> None:
 
         cur.execute("CREATE INDEX IF NOT EXISTS idx_catalog_section ON catalog_pdfs(section_norm)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_catalog_series_norm ON catalog_pdfs(series_norm)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_catalog_desc_norm ON catalog_pdfs(description_norm)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_catalog_last_change ON catalog_pdfs(last_change_at DESC, id DESC)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_catalog_mtime ON catalog_pdfs(file_mtime DESC, id DESC)")
 

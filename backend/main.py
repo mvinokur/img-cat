@@ -1220,8 +1220,8 @@ async def list_catalogs(
 
         if q.strip():
             q_norm = re.sub(r"\s+", " ", q.strip()).upper()
-            where_clauses.append("(series_norm LIKE ? OR section_norm LIKE ?)")
-            params.extend([f"%{q_norm}%", f"%{q_norm}%"])
+            where_clauses.append("(series_norm LIKE ? OR section_norm LIKE ? OR description_norm LIKE ?)")
+            params.extend([f"%{q_norm}%", f"%{q_norm}%", f"%{q_norm}%"])
 
         if section.strip():
             where_clauses.append("section = ?")
@@ -1265,6 +1265,79 @@ async def list_catalogs(
 async def trigger_catalog_sync(user: dict = Depends(require_upload)):
     report = await run_in_threadpool(sync_catalogs, user["username"], True)
     return report
+
+
+@app.get("/api/catalogs/map")
+async def get_catalog_map(_: dict = Depends(get_current_user)):
+    await run_in_threadpool(sync_catalogs, "auto", False)
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT * FROM catalog_pdfs
+            ORDER BY section ASC, description ASC, series ASC
+            """
+        )
+        rows = [_serialize_catalog_row(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+
+    sections_map: dict[str, dict] = {}
+    for item in rows:
+        sec_name = item["section"]
+        if sec_name not in sections_map:
+            sections_map[sec_name] = {
+                "name": sec_name,
+                "count": 0,
+                "total_pages": 0,
+                "_groups": {},
+            }
+        sec_obj = sections_map[sec_name]
+        sec_obj["count"] += 1
+        sec_obj["total_pages"] += int(item.get("page_count") or 0)
+
+        raw_desc = (item.get("description") or "").strip()
+        group_key = raw_desc.upper() if raw_desc else ""
+        if group_key not in sec_obj["_groups"]:
+            sec_obj["_groups"][group_key] = {
+                "description": raw_desc if raw_desc else "Без описания",
+                "has_description": bool(raw_desc),
+                "count": 0,
+                "items": [],
+            }
+        grp = sec_obj["_groups"][group_key]
+        grp["count"] += 1
+        grp["items"].append(item)
+
+    sections_list = []
+    total_groups = 0
+    for sec_name in sorted(sections_map.keys(), key=lambda s: s.upper()):
+        sec_obj = sections_map[sec_name]
+        groups_sorted = sorted(
+            sec_obj["_groups"].values(),
+            key=lambda g: (0 if g["has_description"] else 1, g["description"].upper()),
+        )
+        for g in groups_sorted:
+            g["items"].sort(key=lambda x: x["series"].upper())
+        total_groups += len(groups_sorted)
+        sections_list.append(
+            {
+                "name": sec_obj["name"],
+                "count": sec_obj["count"],
+                "total_pages": sec_obj["total_pages"],
+                "groups": groups_sorted,
+            }
+        )
+
+    return {
+        "sections": sections_list,
+        "stats": {
+            "total_sections": len(sections_list),
+            "total_groups": total_groups,
+            "total_catalogs": len(rows),
+        },
+    }
 
 
 @app.get("/api/catalogs/full")
@@ -1341,6 +1414,7 @@ def validate_catalog_cart(req: CatalogCartValidateRequest, _: dict = Depends(get
                 "catalog_id": r["id"],
                 "series": r["series"],
                 "section": r["section"],
+                "description": r["description"] or "" if "description" in r.keys() else "",
                 "display_title": f"Серия {r['series']}",
                 "download_name": r["download_name"],
                 "file_size": r["file_size"],
@@ -1387,11 +1461,14 @@ def export_catalogs_zip(
         full_path = _is_safe_child(CATALOGS_DIR, r["filename"])
         if not full_path:
             continue
-        base_name = r["download_name"]
         if grouped:
             folder = make_safe_segment(r["section"])
+            base_name = f"{make_safe_segment(r['series'])}.pdf"
             arcname = f"{folder}/{base_name}"
         else:
+            # Без раскладки по папкам оставляем префикс раздела, но убираем описание _[...]
+            flat_stem = make_safe_segment(f"({r['section']})_{r['series']}")
+            base_name = f"{flat_stem}.pdf"
             arcname = base_name
 
         if arcname in used_arcnames:

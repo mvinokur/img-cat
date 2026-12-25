@@ -116,6 +116,7 @@ function catalogApp() {
                 this.angleToDelete,
                 this.catalogToDelete,
                 this.listModalOpen,
+                this.catalogMapOpen,
                 this.catalogSyncReport,
                 this.fullCatalogModalOpen,
                 this.generatorModalOpen,
@@ -185,6 +186,28 @@ function catalogApp() {
         fullCatalogError: '',
         fullCatalog: null,
         generatorModalOpen: false,
+
+        // Карта каталога (Раздел → Описание → Серии)
+        catalogMapOpen: false,
+        catalogMapLoading: false,
+        catalogMapError: '',
+        catalogMapSections: [],
+        catalogMapStats: { total_sections: 0, total_groups: 0, total_catalogs: 0 },
+        catalogMapQuery: '',
+        catalogMapExpanded: {},
+
+        // Плавный тултип описания PDF (единый плавающий слой)
+        pdfTooltip: {
+            visible: false,
+            title: '',
+            text: '',
+            section: '',
+            left: 0,
+            top: 0,
+            arrowX: 24,
+            placement: 'top'
+        },
+        _pdfTooltipTimer: null,
 
         // Отдельная корзина PDF
         catalogCart: JSON.parse(localStorage.getItem('catalog_cart') || '[]'),
@@ -281,6 +304,7 @@ function catalogApp() {
         },
 
         handleEscape() {
+            this.hidePdfTooltip();
             if (this.catalogSyncReport) { this.catalogSyncReport = null; return; }
             if (this.fullCatalogModalOpen) { this.fullCatalogModalOpen = false; return; }
             if (this.generatorModalOpen) { this.generatorModalOpen = false; return; }
@@ -290,6 +314,7 @@ function catalogApp() {
             if (this.listModalOpen) { this.listModalOpen = false; return; }
             if (this.renameOpen) { this.renameOpen = false; this.renameError = ''; return; }
             if (this.activeCatalog) { this.closeCatalogPreview(); return; }
+            if (this.catalogMapOpen) { this.catalogMapOpen = false; return; }
             if (this.activeProduct) { this.closeModal(); return; }
             if (this.catalogCartOpen) { this.catalogCartOpen = false; return; }
             if (this.cartOpen) { this.cartOpen = false; return; }
@@ -301,6 +326,7 @@ function catalogApp() {
         async switchTab(tab) {
             if (!this.tabs.some(t => t.id === tab)) return;
             if (this.activeTab === tab) return;
+            this.hidePdfTooltip();
             this.activeTab = tab;
             document.documentElement.dataset.tab = tab;
             localStorage.setItem('active_tab', tab);
@@ -393,6 +419,12 @@ function catalogApp() {
             this.fullCatalog = null;
             this.fullCatalogError = '';
             this.fullCatalogModalOpen = false;
+            this.catalogMapOpen = false;
+            this.catalogMapSections = [];
+            this.catalogMapStats = { total_sections: 0, total_groups: 0, total_catalogs: 0 };
+            this.catalogMapQuery = '';
+            this.catalogMapExpanded = {};
+            this.hidePdfTooltip();
             this._photosLoaded = false;
             this._catalogsLoaded = false;
         },
@@ -453,6 +485,7 @@ function catalogApp() {
 
         onCarouselMouseDown(e, refName = 'recentCarousel') {
             if (e.button !== 0) return;
+            this.hidePdfTooltip();
             const el = this.$refs[refName];
             if (!el || el.scrollWidth <= el.clientWidth) return;
             this._carouselRef = refName;
@@ -463,6 +496,7 @@ function catalogApp() {
         },
 
         onCarouselWheel(e, refName = 'recentCarousel') {
+            this.hidePdfTooltip();
             const el = this.$refs[refName];
             if (!el || el.scrollWidth <= el.clientWidth) return;
             if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -534,6 +568,7 @@ function catalogApp() {
 
             window.addEventListener('scroll', () => {
                 this.scrolledDown = window.scrollY > 420;
+                this.hidePdfTooltip();
             }, { passive: true });
 
             window.addEventListener('keydown', (e) => {
@@ -543,7 +578,7 @@ function catalogApp() {
                 if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
                     e.preventDefault();
                     this.focusSearch();
-                } else if (e.key === '/' && !isTyping && !this.activeProduct && !this.activeCatalog && !this.listModalOpen) {
+                } else if (e.key === '/' && !isTyping && !this.activeProduct && !this.activeCatalog && !this.catalogMapOpen && !this.listModalOpen) {
                     e.preventDefault();
                     this.focusSearch();
                 }
@@ -990,7 +1025,170 @@ function catalogApp() {
             return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
         },
 
+        // ---- Плавный тултип описания PDF ----
+        showPdfTooltip(cat, event) {
+            if (!cat || !cat.description || this.carouselDragging || this.hasOpenOverlay) {
+                this.hidePdfTooltip();
+                return;
+            }
+            const target = event && event.currentTarget;
+            if (!target) return;
+            if (this._pdfTooltipTimer) {
+                clearTimeout(this._pdfTooltipTimer);
+                this._pdfTooltipTimer = null;
+            }
+            this._pdfTooltipTimer = setTimeout(() => {
+                this._pdfTooltipTimer = null;
+                if (this.carouselDragging || this.hasOpenOverlay || !target.isConnected) return;
+                const rect = target.getBoundingClientRect();
+                if (rect.width === 0 && rect.height === 0) return;
+
+                const margin = 12;
+                const gap = 12;
+                const cardCenterX = rect.left + rect.width / 2;
+                const estW = Math.min(460, Math.max(260, window.innerWidth - margin * 2));
+                let left = cardCenterX - estW / 2;
+                left = Math.max(margin, Math.min(left, window.innerWidth - estW - margin));
+
+                const placeBelow = rect.top < 170;
+                const top = placeBelow ? (rect.bottom + gap) : (rect.top - gap);
+                const initArrowX = Math.max(22, Math.min(cardCenterX - left, estW - 22));
+
+                this.pdfTooltip = {
+                    visible: true,
+                    title: cat.display_title || ('Серия ' + cat.series),
+                    section: cat.section || '',
+                    text: cat.description,
+                    left: Math.round(left),
+                    top: Math.round(top),
+                    arrowX: Math.round(initArrowX),
+                    placement: placeBelow ? 'bottom' : 'top'
+                };
+
+                this.$nextTick(() => {
+                    const tip = this.$refs.pdfTooltipEl;
+                    if (!tip || !this.pdfTooltip.visible) return;
+                    const tipRect = tip.getBoundingClientRect();
+                    let adjLeft = cardCenterX - tipRect.width / 2;
+                    adjLeft = Math.max(margin, Math.min(adjLeft, window.innerWidth - tipRect.width - margin));
+                    let adjTop;
+                    let placement = 'top';
+                    if (rect.top >= tipRect.height + margin + gap) {
+                        adjTop = rect.top - tipRect.height - gap;
+                        placement = 'top';
+                    } else if (window.innerHeight - rect.bottom >= tipRect.height + margin + gap) {
+                        adjTop = rect.bottom + gap;
+                        placement = 'bottom';
+                    } else {
+                        adjTop = Math.max(margin, Math.min(rect.top + 8, window.innerHeight - tipRect.height - margin));
+                        placement = 'top';
+                    }
+                    const arrowX = Math.max(22, Math.min(cardCenterX - adjLeft, tipRect.width - 22));
+                    this.pdfTooltip.left = Math.round(adjLeft);
+                    this.pdfTooltip.top = Math.round(adjTop);
+                    this.pdfTooltip.arrowX = Math.round(arrowX);
+                    this.pdfTooltip.placement = placement;
+                });
+            }, 280);
+        },
+
+        hidePdfTooltip() {
+            if (this._pdfTooltipTimer) {
+                clearTimeout(this._pdfTooltipTimer);
+                this._pdfTooltipTimer = null;
+            }
+            if (this.pdfTooltip && this.pdfTooltip.visible) {
+                this.pdfTooltip.visible = false;
+            }
+        },
+
+        // ---- Интерактивная карта каталога (Раздел → Описание → Серии) ----
+        async openCatalogMap() {
+            this.hidePdfTooltip();
+            this.catalogMapOpen = true;
+            await this.fetchCatalogMap();
+        },
+
+        async fetchCatalogMap() {
+            this.catalogMapLoading = true;
+            this.catalogMapError = '';
+            try {
+                const res = await fetch('/api/catalogs/map');
+                if (res.status === 401) { this.handleUnauthorized(); return; }
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+                this.catalogMapSections = data.sections || [];
+                this.catalogMapStats = data.stats || {
+                    total_sections: this.catalogMapSections.length,
+                    total_groups: 0,
+                    total_catalogs: 0
+                };
+                // При первом открытии разворачиваем все разделы (если их не слишком много)
+                if (Object.keys(this.catalogMapExpanded).length === 0 && this.catalogMapSections.length <= 12) {
+                    const next = {};
+                    for (const s of this.catalogMapSections) next[s.name] = true;
+                    this.catalogMapExpanded = next;
+                }
+            } catch (e) {
+                this.catalogMapError = e.message;
+            } finally {
+                this.catalogMapLoading = false;
+            }
+        },
+
+        toggleMapSection(name) {
+            this.catalogMapExpanded = {
+                ...this.catalogMapExpanded,
+                [name]: !this.isMapSectionExpanded(name)
+            };
+        },
+
+        isMapSectionExpanded(name) {
+            if ((this.catalogMapQuery || '').trim()) return true;
+            return !!this.catalogMapExpanded[name];
+        },
+
+        expandAllMapSections(expand) {
+            const next = {};
+            for (const s of this.catalogMapSections) next[s.name] = !!expand;
+            this.catalogMapExpanded = next;
+        },
+
+        get filteredCatalogMapSections() {
+            const rawQ = (this.catalogMapQuery || '').trim().toUpperCase();
+            if (!rawQ) return this.catalogMapSections;
+            const out = [];
+            for (const sec of this.catalogMapSections) {
+                const secMatch = (sec.name || '').toUpperCase().includes(rawQ);
+                const groups = [];
+                for (const grp of (sec.groups || [])) {
+                    const descMatch = (grp.description || '').toUpperCase().includes(rawQ);
+                    if (secMatch || descMatch) {
+                        groups.push(grp);
+                    } else {
+                        const matchedItems = (grp.items || []).filter(item =>
+                            (item.series || '').toUpperCase().includes(rawQ) ||
+                            (item.display_title || '').toUpperCase().includes(rawQ)
+                        );
+                        if (matchedItems.length > 0) {
+                            groups.push({ ...grp, count: matchedItems.length, items: matchedItems });
+                        }
+                    }
+                }
+                if (groups.length > 0) {
+                    const count = groups.reduce((acc, g) => acc + g.items.length, 0);
+                    const total_pages = groups.reduce(
+                        (acc, g) => acc + g.items.reduce((a, it) => a + Number(it.page_count || 0), 0),
+                        0
+                    );
+                    out.push({ ...sec, count, total_pages, groups });
+                }
+            }
+            return out;
+        },
+
         openCatalogPreview(cat) {
+            this.hidePdfTooltip();
             this.activeCatalog = cat;
         },
 
@@ -1021,13 +1219,15 @@ function catalogApp() {
                 if (data.full_catalog) {
                     this.fullCatalog = data.full_catalog;
                 }
-                await Promise.all([
+                const tasks = [
                     this.fetchCatalogSections(),
                     this.fetchCatalogs(),
                     this.fetchRecentCatalogs(),
                     this.fetchActivityLog(),
                     this.validateCatalogCart()
-                ]);
+                ];
+                if (this.catalogMapOpen) tasks.push(this.fetchCatalogMap());
+                await Promise.all(tasks);
             } catch (e) {
                 alert('Ошибка синхронизации PDF: ' + e.message);
             } finally {
@@ -1057,12 +1257,14 @@ function catalogApp() {
                 }
                 this.catalogToDelete = null;
                 this.showToast(`Удалён: ${target.display_title}`);
-                await Promise.all([
+                const tasks = [
                     this.fetchCatalogSections(),
                     this.fetchCatalogs(),
                     this.fetchRecentCatalogs(),
                     this.fetchActivityLog()
-                ]);
+                ];
+                if (this.catalogMapOpen) tasks.push(this.fetchCatalogMap());
+                await Promise.all(tasks);
             } catch (e) {
                 alert('Не удалось удалить PDF: ' + e.message);
             } finally {
@@ -1086,6 +1288,7 @@ function catalogApp() {
                     catalog_id: cat.id,
                     series: cat.series,
                     section: cat.section,
+                    description: cat.description || '',
                     display_title: cat.display_title,
                     download_name: cat.download_name,
                     file_size: cat.file_size,
@@ -1522,6 +1725,7 @@ function catalogApp() {
                 deleted: 'Удалена серия',
                 catalog_added: 'Добавлен PDF',
                 catalog_updated: 'Обновлён PDF',
+                catalog_renamed: 'Имя PDF',
                 catalog_deleted: 'Удалён PDF',
                 full_catalog_added: 'Полный каталог',
                 full_catalog_updated: 'Обновлён полный',
@@ -1539,6 +1743,7 @@ function catalogApp() {
                 deleted: 'pill-rose',
                 catalog_added: 'pill-emerald',
                 catalog_updated: 'pill-cyan',
+                catalog_renamed: 'pill-violet',
                 catalog_deleted: 'pill-rose',
                 full_catalog_added: 'pill-emerald',
                 full_catalog_updated: 'pill-cyan',
