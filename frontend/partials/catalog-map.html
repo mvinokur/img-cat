@@ -1,0 +1,80 @@
+<div data-block="modal-catalog-map" x-show="catalogMapOpen" x-cloak class="modal-backdrop fixed inset-0 z-[38] flex items-center justify-center p-2.5 sm:p-4 overscroll-contain" @click.self="catalogMapOpen = false" @wheel.self.prevent @touchmove.self.prevent>
+    <div class="modal rounded-2xl max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+        <div class="px-5 sm:px-6 py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
+            <div class="flex items-center gap-3 min-w-0">
+                <span class="brand-mark-pdf w-10 h-10 rounded-xl flex items-center justify-center shrink-0"><svg class="ico ico-lg"><use href="#i-map"/></svg></span>
+                <div class="min-w-0">
+                    <h3 class="text-base sm:text-lg font-bold text-main leading-tight">Карта каталога</h3>
+                    <p class="text-[11px] sm:text-xs font-mono text-muted mt-0.5" x-text="'Разделов: ' + catalogMapStats.total_sections + ' • Групп: ' + catalogMapStats.total_groups + ' • Серий: ' + catalogMapStats.total_catalogs"></p>
+                </div>
+            </div>
+            <button type="button" @click="catalogMapOpen = false" class="btn p-1.5 rounded-xl shrink-0" title="Закрыть (Esc)"><svg class="ico"><use href="#i-close"/></svg></button>
+        </div>
+
+        <div class="px-5 sm:px-6 py-3 border-b border-line surface-sub flex flex-wrap items-center gap-2 shrink-0">
+            <div class="relative flex-1 min-w-[200px]">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none"><svg class="ico ico-sm"><use href="#i-search"/></svg></span>
+                <input type="text" x-model="catalogMapQuery" placeholder="Фильтр по разделу, описанию или серии..." class="input input-pdf w-full rounded-xl pl-9 pr-8 py-2 text-xs sm:text-sm">
+                <button x-show="catalogMapQuery" @click="catalogMapQuery = ''" title="Очистить" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover-text-pdf p-1 rounded-lg cursor-pointer"><svg class="ico ico-sm"><use href="#i-close"/></svg></button>
+            </div>
+            <button type="button" @click="expandAllMapSections(true)" class="btn px-2.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap">Развернуть все</button>
+            <button type="button" @click="expandAllMapSections(false)" class="btn px-2.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap">Свернуть все</button>
+            <button type="button" @click="fetchCatalogMap()" :disabled="catalogMapLoading" class="btn p-2 rounded-xl" title="Обновить карту">
+                <span :class="catalogMapLoading ? 'animate-spin inline-flex' : 'inline-flex'"><svg class="ico ico-sm"><use href="#i-refresh"/></svg></span>
+            </button>
+        </div>
+
+        <div class="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 space-y-3 thin-scroll">
+            <div x-show="catalogMapLoading && catalogMapSections.length === 0" class="space-y-3">
+                <div class="h-16 rounded-2xl skeleton"></div>
+                <div class="h-24 rounded-2xl skeleton"></div>
+            </div>
+            <div x-show="catalogMapError" class="pill-rose rounded-2xl p-4 text-xs sm:text-sm" x-text="'Не удалось загрузить карту: ' + catalogMapError"></div>
+            <div x-show="!catalogMapLoading && !catalogMapError && filteredCatalogMapSections.length === 0" class="text-center text-muted py-14 text-sm">По вашему запросу ничего не найдено.</div>
+
+            <template x-for="sec in filteredCatalogMapSections" :key="'map-sec-' + sec.name">
+                <section class="map-section rounded-2xl overflow-hidden">
+                    <button type="button" @click="toggleMapSection(sec.name)" class="map-section-head w-full px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="text-muted shrink-0" :class="isMapSectionExpanded(sec.name) ? 'rotate-90' : ''" style="display:inline-flex">
+                                <svg class="ico"><use href="#i-chev-right"/></svg>
+                            </span>
+                            <span class="font-bold text-sm sm:text-[15px] text-main truncate" x-text="sec.name"></span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0 text-[11px] font-mono">
+                            <span class="pill-slate px-2 py-0.5 rounded-md" x-text="sec.groups.length + ' гр.'"></span>
+                            <span class="pill-rose px-2 py-0.5 rounded-md" x-text="sec.count + ' сер.'"></span>
+                            <span class="hidden sm:inline text-muted" x-text="sec.total_pages + ' стр.'"></span>
+                        </div>
+                    </button>
+
+                    <!-- Внутренние описания с чередованием цвета (зебра) -->
+                    <div x-show="isMapSectionExpanded(sec.name)">
+                        <template x-for="(grp, grpIdx) in sec.groups" :key="'map-grp-' + sec.name + '-' + grp.description">
+                            <div class="map-group-row space-y-2" :class="grpIdx % 2 === 1 ? 'is-alt' : ''">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="text-xs sm:text-[13px] font-semibold leading-snug" :class="grp.has_description ? 'text-main' : 'text-muted italic'" x-text="grp.description"></div>
+                                    <span class="font-mono text-[10px] text-muted shrink-0 mt-0.5 px-1.5 py-0.5 rounded surface-sub" x-text="grp.count"></span>
+                                </div>
+                                <div class="flex flex-wrap gap-1.5">
+                                    <template x-for="cat in grp.items" :key="'map-item-' + cat.id">
+                                        <div class="map-chip" :class="isCatalogInCart(cat.id) ? 'in-cart' : ''">
+                                            <button type="button" @click="openCatalogPreview(cat)" class="px-2.5 py-1 text-xs font-mono font-semibold text-main hover-text-pdf flex items-center gap-1.5 cursor-pointer" :title="cat.display_title + ' • ' + formatPagesShort(cat.page_count) + ' • ' + cat.size_human">
+                                                <span x-text="cat.series"></span>
+                                                <span class="text-[10px] font-normal text-muted" x-text="formatPagesShort(cat.page_count)"></span>
+                                            </button>
+                                            <button type="button" @click.stop="toggleCatalogInCart(cat)" :title="isCatalogInCart(cat.id) ? 'Убрать из корзины PDF' : 'Добавить в корзину PDF'" class="map-chip-sep px-1.5 py-1 text-muted hover-text-pdf cursor-pointer">
+                                                <svg x-show="isCatalogInCart(cat.id)" class="ico ico-sm"><use href="#i-check"/></svg>
+                                                <svg x-show="!isCatalogInCart(cat.id)" class="ico ico-sm"><use href="#i-plus"/></svg>
+                                            </button>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </section>
+            </template>
+        </div>
+    </div>
+</div>

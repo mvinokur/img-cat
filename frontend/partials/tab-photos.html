@@ -1,0 +1,203 @@
+<div data-block="tab-photos" x-show="activeTab === 'photos'" class="flex-1 flex flex-col">
+    <!-- Фиксированный тулбар Фото -->
+    <div class="sticky top-[74px] z-20 mx-3 lg:mx-5">
+        <div class="dock rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <button type="button" @click="toggleSidebar()" :class="sidebarOpen ? 'seg-active-photo' : 'btn'" class="px-3 py-1.5 font-medium rounded-xl flex items-center gap-1.5 relative shrink-0 cursor-pointer" :title="sidebarOpen ? 'Скрыть панель категорий' : 'Показать панель категорий'">
+                    <svg class="ico ico-sm"><use href="#i-sidebar"/></svg>
+                    <span class="hidden sm:inline">Категории</span>
+                    <span x-show="!sidebarOpen && (selectedCat1 || incompleteOnly)" class="w-2 h-2 rounded-full bg-current absolute -top-0.5 -right-0.5"></span>
+                </button>
+                <span class="h-4 w-px border-l border-line hidden sm:inline-block"></span>
+                <span class="text-muted font-medium flex items-center gap-1.5">
+                    <span>Найдено:</span>
+                    <strong class="font-mono text-main" x-text="totalProducts"></strong>
+                </span>
+                <template x-if="selectedCat1">
+                    <span class="pill-sky px-2.5 py-0.5 rounded-full font-medium text-[11px]" x-text="(dictionary[selectedCat3 || selectedCat2 || selectedCat1] || selectedCat3 || selectedCat2 || selectedCat1)"></span>
+                </template>
+                <template x-if="activeSkuList.trim()">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <button type="button" x-show="totalProducts > 0" @click="addAllFoundToCart()" :disabled="addingAllFound" class="pill-emerald px-2.5 py-1 rounded-xl font-semibold cursor-pointer disabled:opacity-50" x-text="addingAllFound ? 'Добавляем...' : '+ Всю выборку в корзину'"></button>
+                        <button type="button" x-show="unmatchedSkus.length > 0" @click="listModalOpen = true" class="pill-amber px-2.5 py-1 rounded-xl font-semibold flex items-center gap-1 cursor-pointer">
+                            <svg class="ico ico-sm"><use href="#i-alert"/></svg>
+                            <span x-text="'Не найдено: ' + unmatchedSkus.length"></span>
+                        </button>
+                    </div>
+                </template>
+                <button x-show="selectedCat1 || searchQuery || incompleteOnly || activeSkuList.trim()" @click="resetFilters()" class="text-photo hover:underline font-medium cursor-pointer">Сбросить всё</button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="seg-rail inline-flex rounded-xl p-0.5 text-[11px] font-semibold" title="Фон превью в сетке и ленте">
+                    <button type="button" @click="setPreferPng(true)" :class="preferPng ? 'seg-active-photo' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] whitespace-nowrap cursor-pointer">Без фона</button>
+                    <button type="button" @click="setPreferPng(false)" :class="!preferPng ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] whitespace-nowrap cursor-pointer">Белый фон</button>
+                </div>
+                <div class="seg-rail inline-flex rounded-xl p-0.5 text-xs font-medium">
+                    <button type="button" @click="setSort('sku')" :class="sortBy === 'sku' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">По имени</button>
+                    <button type="button" @click="setSort('newest')" :class="sortBy === 'newest' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Сначала новые</button>
+                </div>
+                <div class="seg-rail inline-flex rounded-xl p-0.5 text-xs font-mono font-medium">
+                    <button type="button" @click="setLimit(48)" :class="limit === 48 ? 'seg-active' : 'seg-idle'" class="px-2 py-1 rounded-[9px] cursor-pointer">48</button>
+                    <button type="button" @click="setLimit(96)" :class="limit === 96 ? 'seg-active' : 'seg-idle'" class="px-2 py-1 rounded-[9px] cursor-pointer">96</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Рабочая область -->
+    <div class="w-full px-3 lg:px-5 pt-4 pb-8 flex-1 flex flex-col gap-4">
+        <div class="flex flex-col md:flex-row gap-4 items-start flex-1">
+            <!-- Сайдбар категорий -->
+            <aside x-show="sidebarOpen" x-cloak class="w-full md:w-64 lg:w-72 shrink-0 md:sticky md:top-[136px] md:max-h-[calc(100vh-152px)] flex flex-col gap-3">
+                <div class="panel p-3.5 rounded-2xl flex flex-col min-h-0 flex-1">
+                    <div class="flex items-center justify-between mb-3 shrink-0 px-1">
+                        <h2 class="font-bold text-[11px] uppercase tracking-[0.12em] text-muted">Категории</h2>
+                        <div class="flex items-center gap-2">
+                            <button x-show="selectedCat1" @click="selectCategory('', '', '')" class="text-[11px] text-photo hover:underline font-medium cursor-pointer">Сбросить</button>
+                            <button @click="toggleSidebar()" class="text-muted hover-text-photo p-1 rounded-lg cursor-pointer" title="Скрыть меню категорий">
+                                <svg class="ico ico-sm"><use href="#i-close"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-1 text-sm overflow-y-auto flex-1 min-h-0 max-h-72 md:max-h-none pr-1 thin-scroll">
+                        <button @click="selectCategory('', '', '')" :class="!selectedCat1 ? 'nav-active-photo' : 'nav-item'" class="w-full text-left px-3 py-2 rounded-xl flex justify-between items-center text-[13px] cursor-pointer">
+                            <span>Все товары</span>
+                            <span class="font-mono text-[11px] opacity-70" x-text="catalogStats.total_products"></span>
+                        </button>
+
+                        <template x-for="(c1, key1) in categoryTree" :key="key1">
+                            <div>
+                                <button @click="selectCategory(key1, '', '')" :class="selectedCat1 === key1 && !selectedCat2 ? 'nav-active-photo' : 'nav-item'" class="w-full text-left px-3 py-2 rounded-xl flex justify-between items-center text-[13px] cursor-pointer">
+                                    <span class="truncate pr-2" x-text="c1.title"></span>
+                                    <span class="font-mono text-[11px] text-muted shrink-0" x-text="c1.count"></span>
+                                </button>
+                                <div x-show="selectedCat1 === key1" class="pl-2.5 mt-1 space-y-0.5 border-l border-line ml-3.5">
+                                    <template x-for="(c2, key2) in c1.children" :key="key2">
+                                        <div>
+                                            <button @click="selectCategory(key1, key2, '')" :class="selectedCat2 === key2 && !selectedCat3 ? 'nav-active-photo' : 'nav-item'" class="w-full text-left px-2.5 py-1.5 rounded-lg flex justify-between items-center text-xs cursor-pointer">
+                                                <span class="truncate pr-2" x-text="c2.title"></span>
+                                                <span class="font-mono text-[10px] opacity-75 shrink-0" x-text="c2.count"></span>
+                                            </button>
+                                            <div x-show="selectedCat2 === key2" class="pl-2.5 mt-0.5 space-y-0.5 border-l border-line ml-2.5">
+                                                <template x-for="(c3, key3) in c2.children" :key="key3">
+                                                    <button @click="selectCategory(key1, key2, key3)" :class="selectedCat3 === key3 ? 'nav-active-photo' : 'nav-item'" class="w-full text-left px-2 py-1 rounded-lg flex justify-between items-center text-[11px] cursor-pointer">
+                                                        <span class="truncate pr-2" x-text="c3.title"></span>
+                                                        <span class="font-mono text-[10px] opacity-70 shrink-0" x-text="c3.count"></span>
+                                                    </button>
+                                                </template>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <div class="panel px-3.5 py-3 rounded-2xl shrink-0">
+                    <label class="flex items-center gap-2.5 text-xs text-sub cursor-pointer select-none">
+                        <input type="checkbox" x-model="incompleteOnly" @change="page = 1; fetchProducts()" class="check">
+                        <span>Только неполные (нет JPG/PNG)</span>
+                    </label>
+                </div>
+
+                <div class="panel p-3 rounded-2xl shrink-0 grid grid-cols-2 gap-2">
+                    <div class="stat-tile-photo rounded-xl px-3 py-2">
+                        <div class="text-[10px] uppercase tracking-wider text-photo font-semibold">Товаров</div>
+                        <div class="font-mono text-base font-bold text-main mt-0.5 tabular-nums" x-text="catalogStats.total_products"></div>
+                    </div>
+                    <div class="stat-tile rounded-xl px-3 py-2" :title="'Ракурсов: ' + catalogStats.total_angles + ' (JPG: ' + catalogStats.total_jpg + ', PNG: ' + catalogStats.total_png + ')'">
+                        <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Ракурсов</div>
+                        <div class="font-mono text-base font-bold text-main mt-0.5 tabular-nums" x-text="catalogStats.total_angles"></div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Сетка фото -->
+            <main class="flex-1 min-w-0 w-full flex flex-col gap-4">
+                <div x-show="loading" class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));">
+                    <template x-for="n in 8" :key="'sk-p-' + n">
+                        <div class="panel rounded-2xl overflow-hidden flex flex-col">
+                            <div class="aspect-[4/3] skeleton border-b border-line"></div>
+                            <div class="p-3.5 space-y-2.5">
+                                <div class="h-2.5 w-1/2 rounded skeleton"></div>
+                                <div class="h-4 w-4/5 rounded skeleton"></div>
+                                <div class="h-8 w-full rounded-xl skeleton"></div>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <div x-show="!loading && products.length === 0" class="panel rounded-2xl p-14 text-center space-y-2.5">
+                    <div class="brand-mark w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"><svg class="ico ico-lg"><use href="#i-search"/></svg></div>
+                    <p class="font-semibold text-main">Ничего не найдено</p>
+                    <p class="text-xs text-muted">Попробуйте изменить поисковый запрос или сбросить активные фильтры.</p>
+                </div>
+
+                <div x-show="!loading && products.length > 0" class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));">
+                    <template x-for="prod in products" :key="prod.id">
+                        <div class="card card-photo rounded-2xl">
+                            <div @click="openModal(prod)" class="stage-photo aspect-[4/3] relative cursor-pointer overflow-hidden flex items-center justify-center p-2.5">
+                                <img
+                                    x-show="hasAnyAngleAsset(prod)"
+                                    :src="prod.angles.length > 0 ? getAngleSrc(prod.angles[0], 'grid') : ''"
+                                    @error="onAngleImgError(prod.angles[0], 'grid')"
+                                    :class="prod.angles.length > 0 && isAngleCutout(prod.angles[0], 'grid') ? 'w-full h-full object-contain' : 'jpg-mat p-1.5 w-[95%] h-[95%] object-contain'"
+                                    loading="lazy"
+                                    decoding="async"
+                                >
+                                <div x-show="!hasAnyAngleAsset(prod)" class="text-muted text-xs font-mono">Нет изображения</div>
+
+                                <div class="absolute top-2.5 left-2.5">
+                                    <span class="badge-overlay font-mono text-[10px] px-2 py-0.5 rounded-lg font-semibold" x-text="prod.angles.length + ' фото'"></span>
+                                </div>
+                                <div class="absolute top-2.5 right-2.5 flex items-center gap-1" x-show="prod.angles.length > 0">
+                                    <span x-show="prod.angles[0].png_path" class="pill-sky font-mono text-[9px] px-1.5 py-0.5 rounded font-bold">PNG</span>
+                                    <span x-show="prod.angles[0].jpg_path" class="badge-overlay font-mono text-[9px] px-1.5 py-0.5 rounded font-semibold">JPG</span>
+                                </div>
+                                <div x-show="isProductIncomplete(prod)" class="absolute bottom-2.5 left-2.5">
+                                    <span class="pill-amber text-[10px] px-2 py-0.5 rounded-lg font-semibold">Неполный комплект</span>
+                                </div>
+                            </div>
+
+                            <div class="p-3.5 flex-1 flex flex-col justify-between">
+                                <div>
+                                    <div class="text-[11px] text-muted mb-1 truncate" x-text="dictionary[prod.cat_level2] || prod.cat_level2 || prod.cat_level1"></div>
+                                    <div class="flex items-start justify-between gap-1.5">
+                                        <h3 @click="openModal(prod)" class="font-bold text-[13.5px] font-mono text-main cursor-pointer hover-text-photo break-all leading-snug" x-text="prod.sku"></h3>
+                                        <button type="button" @click.stop="copySku(prod.sku)" title="Скопировать артикул" :class="copiedSku === prod.sku ? 'pill-emerald' : 'btn'" class="p-1.5 rounded-lg shrink-0">
+                                            <svg x-show="copiedSku !== prod.sku" class="ico ico-sm"><use href="#i-copy"/></svg>
+                                            <svg x-show="copiedSku === prod.sku" x-cloak class="ico ico-sm"><use href="#i-check"/></svg>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="mt-3.5 pt-3 border-t border-line flex items-center gap-1.5">
+                                    <button @click="toggleSeriesInCart(prod)" :class="isSeriesInCart(prod) ? 'pill-emerald' : 'btn'" class="flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 truncate cursor-pointer">
+                                        <svg x-show="isSeriesInCart(prod)" class="ico ico-sm"><use href="#i-check"/></svg>
+                                        <svg x-show="!isSeriesInCart(prod)" class="ico ico-sm"><use href="#i-plus"/></svg>
+                                        <span x-text="isSeriesInCart(prod) ? 'В корзине' : 'В корзину'"></span>
+                                    </button>
+                                    <button x-show="canDelete" @click="confirmDeleteSeries(prod)" title="Удалить всю серию" class="btn-danger p-2 rounded-xl shrink-0">
+                                        <svg class="ico ico-sm"><use href="#i-trash"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <div x-show="totalProducts > limit" class="pt-4 pb-4 flex items-center justify-center gap-3">
+                    <button @click="page--; fetchProducts(); scrollToTop()" :disabled="page <= 1" class="btn px-4 py-2 rounded-xl text-xs font-semibold">
+                        <svg class="ico ico-sm"><use href="#i-chev-left"/></svg> Назад
+                    </button>
+                    <span class="panel px-4 py-2 rounded-xl text-xs font-mono text-sub" x-text="'Стр. ' + page + ' / ' + Math.ceil(totalProducts / limit)"></span>
+                    <button @click="page++; fetchProducts(); scrollToTop()" :disabled="page >= Math.ceil(totalProducts / limit)" class="btn px-4 py-2 rounded-xl text-xs font-semibold">
+                        Вперёд <svg class="ico ico-sm"><use href="#i-chev-right"/></svg>
+                    </button>
+                </div>
+            </main>
+        </div>
+    </div>
+</div>

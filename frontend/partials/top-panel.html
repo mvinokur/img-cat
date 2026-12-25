@@ -1,0 +1,190 @@
+<div data-block="top-panel" class="w-full px-3 lg:px-5 pt-3 pb-2.5">
+    <section class="panel rounded-2xl overflow-hidden">
+        <div class="px-3 py-2 flex flex-wrap items-center justify-between gap-2" :class="topPanelMode !== 'hidden' ? 'border-b border-line' : ''">
+            <div class="seg-rail inline-flex rounded-xl p-0.5 text-xs font-medium">
+                <button
+                    type="button"
+                    @click="setTopPanelMode('recent')"
+                    :class="topPanelMode === 'recent' ? (activeTab === 'catalog' ? 'seg-active-pdf' : 'seg-active-photo') : 'seg-idle'"
+                    class="px-3 py-1 rounded-[9px] flex items-center gap-1.5 cursor-pointer"
+                >
+                    <svg class="ico ico-sm"><use href="#i-sparkles"/></svg>
+                    <span x-text="activeTab === 'catalog' ? 'Новые и обновлённые' : 'Новые фото'"></span>
+                    <span
+                        x-show="(activeTab === 'catalog' ? recentCatalogs.length : recentMedia.length) > 0"
+                        class="font-mono text-[10px] surface-sub text-main px-1.5 py-0.5 rounded leading-none"
+                        x-text="activeTab === 'catalog' ? recentCatalogs.length : recentMedia.length"
+                    ></span>
+                </button>
+                <button
+                    type="button"
+                    @click="setTopPanelMode('log')"
+                    :class="topPanelMode === 'log' ? (activeTab === 'catalog' ? 'seg-active-pdf' : 'seg-active-photo') : 'seg-idle'"
+                    class="px-3 py-1 rounded-[9px] flex items-center gap-1.5 cursor-pointer"
+                >
+                    <svg class="ico ico-sm"><use href="#i-history"/></svg>
+                    <span>Журнал</span>
+                    <span x-show="activityLog.length > 0" class="font-mono text-[10px] surface-sub text-sub px-1.5 py-0.5 rounded leading-none" x-text="activityLog.length"></span>
+                </button>
+                <button
+                    type="button"
+                    @click="setTopPanelMode('hidden')"
+                    :class="topPanelMode === 'hidden' ? 'seg-active' : 'seg-idle'"
+                    class="px-2.5 py-1 rounded-[9px] flex items-center gap-1.5 cursor-pointer"
+                >
+                    <svg class="ico ico-sm"><use href="#i-eye-off"/></svg>
+                    <span class="hidden sm:inline">Скрыто</span>
+                </button>
+            </div>
+
+            <div class="flex items-center gap-2 text-xs text-muted">
+                <span x-show="topPanelMode === 'recent' && activeTab === 'photos'" class="hidden md:inline">Последние 50 добавленных товаров</span>
+                <span x-show="topPanelMode === 'recent' && activeTab === 'catalog'" x-cloak class="hidden md:inline">Последние 50 добавленных и обновлённых PDF</span>
+                <span x-show="topPanelMode === 'log'" class="hidden md:inline">Последние 150 действий</span>
+
+                <div x-show="topPanelMode === 'recent' && activeTab === 'photos' && recentMedia.length > 0" class="inline-flex items-center gap-1">
+                    <button type="button" @click="scrollCarousel(-1, 'recentCarousel')" title="Прокрутить влево" class="btn p-1.5 rounded-lg"><svg class="ico ico-sm"><use href="#i-chev-left"/></svg></button>
+                    <button type="button" @click="scrollCarousel(1, 'recentCarousel')" title="Прокрутить вправо" class="btn p-1.5 rounded-lg"><svg class="ico ico-sm"><use href="#i-chev-right"/></svg></button>
+                </div>
+                <div x-show="topPanelMode === 'recent' && activeTab === 'catalog' && recentCatalogs.length > 0" x-cloak class="inline-flex items-center gap-1">
+                    <button type="button" @click="scrollCarousel(-1, 'catalogCarousel')" title="Прокрутить влево" class="btn p-1.5 rounded-lg"><svg class="ico ico-sm"><use href="#i-chev-left"/></svg></button>
+                    <button type="button" @click="scrollCarousel(1, 'catalogCarousel')" title="Прокрутить вправо" class="btn p-1.5 rounded-lg"><svg class="ico ico-sm"><use href="#i-chev-right"/></svg></button>
+                </div>
+                <button x-show="topPanelMode !== 'hidden'" type="button" @click="refreshTopShowcase()" class="btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium">
+                    <svg class="ico ico-sm"><use href="#i-refresh"/></svg>
+                    <span class="hidden sm:inline">Обновить</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Лента: Фото -->
+        <div x-show="topPanelMode === 'recent' && activeTab === 'photos'" class="p-3">
+            <div x-show="recentMedia.length === 0" class="text-xs text-muted text-center py-6">Пока нет загруженных товаров.</div>
+            <div
+                x-ref="recentCarousel"
+                x-show="recentMedia.length > 0"
+                @wheel="onCarouselWheel($event, 'recentCarousel')"
+                @mousedown="onCarouselMouseDown($event, 'recentCarousel')"
+                @dragstart.prevent
+                :class="carouselDragging ? 'cursor-grabbing select-none' : 'cursor-grab'"
+                class="flex gap-3 overflow-x-auto pb-2 carousel-scroll"
+            >
+                <template x-for="item in recentMedia" :key="'recent-' + item.id">
+                    <button type="button" draggable="false" @click="onRecentCardClick(item)" :class="carouselDragging ? 'cursor-grabbing' : 'cursor-pointer'" class="card-carousel card-carousel-photo w-[166px] shrink-0 rounded-xl">
+                        <div class="stage-photo h-[116px] w-full relative flex items-center justify-center overflow-hidden p-2">
+                            <img
+                                x-show="hasAnyAngleAsset(item)"
+                                :src="item.angles && item.angles[0] ? getAngleSrc(item.angles[0], 'recent') : ''"
+                                @error="onAngleImgError(item.angles && item.angles[0], 'recent')"
+                                :class="item.angles && item.angles[0] && isAngleCutout(item.angles[0], 'recent') ? 'max-w-full max-h-full object-contain' : 'jpg-mat p-1 max-w-[92%] max-h-[92%] object-contain'"
+                                class="pointer-events-none select-none"
+                                draggable="false"
+                                loading="lazy"
+                                decoding="async"
+                            >
+                            <span :class="recentBadgeClass(item.recent_meta?.badge)" class="absolute top-1.5 left-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded leading-tight" x-text="recentBadgeLabel(item.recent_meta?.badge)"></span>
+                            <span x-show="item.angles && item.angles.length > 1" class="badge-overlay absolute bottom-1.5 right-1.5 font-mono text-[10px] px-1.5 py-0.5 rounded leading-none" x-text="item.angles.length + ' ф.'"></span>
+                        </div>
+                        <div class="p-2.5 flex-1 flex flex-col justify-between gap-1">
+                            <div class="font-mono text-[11px] font-semibold text-main truncate" :title="item.sku" x-text="item.sku"></div>
+                            <div class="flex items-center justify-between gap-1 text-[10px] text-muted font-mono">
+                                <span class="truncate" x-text="formatShortDate(item.recent_meta?.last_event_at)"></span>
+                                <span x-show="item.recent_meta?.last_username" class="truncate max-w-[66px]" x-text="item.recent_meta.last_username"></span>
+                            </div>
+                        </div>
+                    </button>
+                </template>
+            </div>
+        </div>
+
+        <!-- Лента: Каталог PDF -->
+        <div x-show="topPanelMode === 'recent' && activeTab === 'catalog'" x-cloak class="p-3">
+            <div x-show="recentCatalogs.length === 0" class="text-xs text-muted text-center py-6">
+                В папке каталогов пока нет PDF-файлов формата <code class="font-mono pill-rose px-1.5 py-0.5 rounded">(Раздел)_Серия.pdf</code>.
+            </div>
+            <div
+                x-ref="catalogCarousel"
+                x-show="recentCatalogs.length > 0"
+                @wheel="onCarouselWheel($event, 'catalogCarousel')"
+                @mousedown="onCarouselMouseDown($event, 'catalogCarousel')"
+                @dragstart.prevent
+                :class="carouselDragging ? 'cursor-grabbing select-none' : 'cursor-grab'"
+                class="flex gap-3 overflow-x-auto pb-2 carousel-scroll"
+            >
+                <template x-for="cat in recentCatalogs" :key="'recent-cat-' + cat.id">
+                    <button
+                        type="button"
+                        draggable="false"
+                        @click="onRecentCatalogClick(cat)"
+                        @mouseenter="showPdfTooltip(cat, $event)"
+                        @mouseleave="hidePdfTooltip()"
+                        :class="carouselDragging ? 'cursor-grabbing' : 'cursor-pointer'"
+                        class="card-carousel card-carousel-pdf w-[166px] shrink-0 rounded-xl"
+                    >
+                        <div class="stage-pdf h-[116px] w-full relative flex items-center justify-center overflow-hidden">
+                            <div class="relative w-16 h-[82px] flex items-center justify-center pointer-events-none select-none">
+                                <svg viewBox="0 0 64 80" class="w-full h-full" fill="none">
+                                    <rect class="pdf-svg-back" x="9" y="5" width="51" height="72" rx="4" stroke-width="1"/>
+                                    <path class="pdf-svg-body" d="M6 2h34l16 16v58a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3Z" stroke-width="1.3"/>
+                                    <path class="pdf-svg-fold" d="M40 2v13a3 3 0 0 0 3 3h13" stroke-width="1.2" stroke-linejoin="round"/>
+                                    <rect class="pdf-svg-badge" x="2" y="10" width="26" height="12" rx="3"/>
+                                    <text x="15" y="18.6" text-anchor="middle" fill="#ffffff" font-size="7.5" font-weight="800" font-family="Inter, system-ui, sans-serif">PDF</text>
+                                    <line class="pdf-svg-line-1" x1="11" y1="65" x2="46" y2="65" stroke-width="2" stroke-linecap="round"/>
+                                    <line class="pdf-svg-line-2" x1="11" y1="71" x2="34" y2="71" stroke-width="2" stroke-linecap="round"/>
+                                </svg>
+                                <span class="pdf-code-label absolute inset-x-1 top-8 bottom-3 flex items-center justify-center text-center font-mono font-bold leading-tight break-all px-0.5" :class="catalogMiniCodeClass(cat.series)" x-text="cat.series"></span>
+                            </div>
+                            <span :class="cat.change_type === 'updated' ? 'pill-sky-solid' : 'pill-emerald-solid'" class="absolute top-1.5 left-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded leading-tight" x-text="cat.change_type === 'updated' ? 'Обновлён' : 'Новый'"></span>
+                            <span class="badge-overlay absolute bottom-1.5 right-1.5 font-mono text-[10px] px-1.5 py-0.5 rounded leading-none" x-text="formatPagesShort(cat.page_count)"></span>
+                        </div>
+                        <div class="p-2.5 flex-1 flex flex-col justify-between gap-1">
+                            <div class="text-[11px] font-semibold text-main truncate" :title="cat.description ? '' : cat.display_title" x-text="cat.display_title"></div>
+                            <div class="flex items-center justify-between gap-1 text-[10px] font-mono text-muted">
+                                <span class="truncate" x-text="formatShortDate(cat.last_change_at || cat.file_mtime)"></span>
+                                <span class="truncate shrink-0" x-text="cat.size_human"></span>
+                            </div>
+                        </div>
+                    </button>
+                </template>
+            </div>
+        </div>
+
+        <!-- ЕДИНЫЙ Журнал действий -->
+        <div x-show="topPanelMode === 'log'" class="px-3.5 py-3 space-y-2.5">
+            <div class="flex items-center justify-between gap-2 pb-2 border-b border-line">
+                <div class="seg-rail inline-flex rounded-lg p-0.5 text-[11px] font-medium">
+                    <button type="button" @click="setJournalFilter('photo')" :class="journalFilter === 'photo' ? 'seg-active-photo' : 'seg-idle'" class="px-2.5 py-0.5 rounded-md cursor-pointer">Фото</button>
+                    <button type="button" @click="setJournalFilter('catalog')" :class="journalFilter === 'catalog' ? 'seg-active-pdf' : 'seg-idle'" class="px-2.5 py-0.5 rounded-md cursor-pointer">Каталоги</button>
+                    <button type="button" @click="setJournalFilter('all')" :class="journalFilter === 'all' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-0.5 rounded-md cursor-pointer">Все</button>
+                </div>
+                <span class="text-[11px] font-mono text-muted" x-text="'Показано: ' + activityLog.length"></span>
+            </div>
+            <div class="max-h-56 overflow-y-auto divide-y divide-line text-xs thin-scroll pr-1">
+                <template x-if="activityLog.length === 0">
+                    <p class="py-6 text-center text-muted">Записей пока нет.</p>
+                </template>
+                <template x-for="entry in activityLog" :key="'log-' + entry.id">
+                    <div class="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 hover-row px-2 rounded-lg">
+                        <div class="min-w-0 flex items-center flex-wrap gap-2">
+                            <span :class="actionBadgeClass(entry.action)" class="inline-block px-2 py-0.5 rounded-md font-semibold text-[10px] shrink-0" x-text="actionLabel(entry.action)"></span>
+                            <template x-if="entry.live_product_id">
+                                <button type="button" @click="openProductById(entry.live_product_id)" class="font-mono font-semibold text-photo hover:underline break-all text-left cursor-pointer" x-text="entry.sku"></button>
+                            </template>
+                            <template x-if="!entry.live_product_id && entry.live_catalog_id">
+                                <button type="button" @click="openCatalogById(entry.live_catalog_id)" class="font-mono font-semibold text-pdf hover:underline break-all text-left cursor-pointer" x-text="entry.sku"></button>
+                            </template>
+                            <template x-if="!entry.live_product_id && !entry.live_catalog_id">
+                                <span class="font-mono font-semibold text-sub break-all" x-text="entry.sku"></span>
+                            </template>
+                            <span class="text-muted" x-text="entry.message"></span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0 text-[11px]">
+                            <span class="font-mono surface-sub text-sub px-2 py-0.5 rounded-md" x-text="entry.username"></span>
+                            <span class="text-muted font-mono" x-text="formatDateTime(entry.created_at)"></span>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </section>
+</div>

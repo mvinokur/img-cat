@@ -1,0 +1,53 @@
+<!-- Окно входа -->
+<div data-block="modal-login" x-show="authChecked && !currentUser" x-cloak class="modal-backdrop fixed inset-0 z-[70] flex items-center justify-center p-4">
+    <button type="button" @click="toggleTheme()" class="btn fixed top-4 right-4 z-[75] p-2.5 rounded-xl" :title="uiTheme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'">
+        <svg x-show="uiTheme === 'dark'" class="ico"><use href="#i-sun"/></svg>
+        <svg x-show="uiTheme !== 'dark'" x-cloak class="ico"><use href="#i-moon"/></svg>
+    </button>
+    <form @submit.prevent="submitLogin()" class="modal rounded-2xl max-w-sm w-full p-7 space-y-5">
+        <div class="flex flex-col items-center text-center gap-3">
+            <div class="brand-mark w-12 h-12 rounded-2xl flex items-center justify-center"><svg class="ico ico-lg"><use href="#i-lock"/></svg></div>
+            <div>
+                <h2 class="text-xl font-bold text-main">Вход в каталог</h2>
+                <p class="text-xs text-muted mt-1">Медиатека и PDF-документация</p>
+            </div>
+        </div>
+        <div class="space-y-3">
+            <input type="text" x-model="loginUsername" placeholder="Логин" required autocomplete="username" class="input w-full rounded-xl px-4 py-2.5 text-sm">
+            <input type="password" x-model="loginPassword" placeholder="Пароль" required autocomplete="current-password" class="input w-full rounded-xl px-4 py-2.5 text-sm">
+        </div>
+        <p x-show="loginError" x-text="loginError" class="text-xs text-pdf font-medium text-center"></p>
+        <button type="submit" :disabled="loggingIn" class="btn-primary-photo w-full py-2.5 rounded-xl text-sm font-semibold" x-text="loggingIn ? 'Входим...' : 'Войти'"></button>
+    </form>
+</div>
+
+<!-- Кнопка «Наверх» -->
+<button type="button" x-show="scrolledDown && !isUploadPage" x-cloak @click="scrollToTop()" title="Наверх" class="btn fixed bottom-5 left-5 z-30 w-10 h-10 rounded-full">
+    <svg class="ico"><use href="#i-chev-up"/></svg>
+</button>
+
+<!-- Уведомление (Toast) -->
+<div x-show="toastMessage" x-cloak class="toast fixed bottom-5 right-5 z-[80] text-xs font-medium px-4 py-2.5 rounded-xl flex items-center gap-2.5">
+    <span class="toast-dot"></span>
+    <span x-text="toastMessage"></span>
+</div>
+
+<!-- Контрастная подсказка описания PDF -->
+<div
+    data-block="pdf-tooltip"
+    x-ref="pdfTooltipEl"
+    x-show="pdfTooltip.visible"
+    x-cloak
+    class="pdf-tooltip"
+    :class="pdfTooltip.placement === 'bottom' ? 'is-bottom' : 'is-top'"
+    :style="'left:' + pdfTooltip.left + 'px; top:' + pdfTooltip.top + 'px; --tip-arrow-x:' + pdfTooltip.arrowX + 'px;'"
+    role="tooltip"
+>
+    <span class="pdf-tooltip-arrow" aria-hidden="true"></span>
+    <div class="pdf-tooltip-head">
+        <span class="pdf-tooltip-badge">PDF</span>
+        <span class="pdf-tooltip-title" x-text="pdfTooltip.title"></span>
+    </div>
+    <div class="pdf-tooltip-section" x-show="pdfTooltip.section" x-text="pdfTooltip.section"></div>
+    <div class="pdf-tooltip-desc" x-text="pdfTooltip.text"></div>
+</div>

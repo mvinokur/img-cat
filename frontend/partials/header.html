@@ -1,0 +1,91 @@
+<header data-block="header" class="sticky top-2.5 z-30 mx-3 lg:mx-5 mt-2.5">
+    <div class="dock rounded-2xl h-[58px] px-2.5 sm:px-3.5 flex items-center justify-between gap-2.5 lg:gap-4">
+        <div class="flex items-center gap-2.5 shrink-0">
+            <button
+                type="button"
+                @click="activeTab === 'catalog' ? resetCatalogFilters() : resetFilters()"
+                title="Сбросить фильтры"
+                :class="activeTab === 'catalog' ? 'brand-mark-pdf' : 'brand-mark'"
+                class="w-9 h-9 rounded-xl hidden sm:flex items-center justify-center shrink-0 cursor-pointer"
+            >
+                <svg class="ico"><use href="#i-layers"/></svg>
+            </button>
+
+            <nav class="tab-rail" role="tablist">
+                <template x-for="tab in tabs" :key="tab.id">
+                    <button
+                        type="button"
+                        role="tab"
+                        :aria-selected="activeTab === tab.id"
+                        @click="switchTab(tab.id)"
+                        :class="activeTab === tab.id ? ('is-active-' + tab.accent) : ''"
+                        class="tab-btn px-3 sm:px-4 py-1.5 text-xs sm:text-[13px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                        <svg class="ico"><use :href="'#' + tab.icon"/></svg>
+                        <span x-text="tab.label"></span>
+                    </button>
+                </template>
+            </nav>
+        </div>
+
+        <!-- Поиск: Фото -->
+        <div x-show="activeTab === 'photos'" class="flex-1 max-w-2xl flex items-center gap-2 min-w-0">
+            <div class="relative flex-1 min-w-0">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none">
+                    <svg class="ico"><use href="#i-search"/></svg>
+                </span>
+                <input x-ref="photoSearch" type="text" x-model="searchQuery" @input.debounce.250ms="onSearchInput()" placeholder="Поиск по артикулу..." class="input w-full rounded-xl pl-9 pr-11 py-2 text-sm">
+                <span x-show="!searchQuery" class="kbd hidden lg:inline-flex items-center absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">/</span>
+                <button x-show="searchQuery" @click="searchQuery = ''; page = 1; fetchProducts()" title="Очистить" class="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover-text-photo p-1 rounded-lg">
+                    <svg class="ico ico-sm"><use href="#i-close"/></svg>
+                </button>
+            </div>
+            <button @click="listModalOpen = true" :class="activeSkuList.trim() ? 'pill-amber' : 'btn'" class="px-3 py-2 text-xs sm:text-[13px] font-medium rounded-xl flex items-center gap-1.5 shrink-0 cursor-pointer" title="Выборка по списку артикулов">
+                <svg class="ico"><use href="#i-list"/></svg>
+                <span class="hidden md:inline">По списку</span>
+                <span x-show="activeSkuList.trim()" class="hidden md:inline text-[10px] font-mono pill-amber px-1.5 py-0.5 rounded font-bold">фильтр</span>
+            </button>
+        </div>
+
+        <!-- Поиск: Каталог PDF -->
+        <div x-show="activeTab === 'catalog'" x-cloak class="flex-1 max-w-2xl flex items-center gap-2 min-w-0">
+            <div class="relative flex-1 min-w-0">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none">
+                    <svg class="ico"><use href="#i-search"/></svg>
+                </span>
+                <input x-ref="catalogSearch" type="text" x-model="catalogSearchQuery" @input.debounce.250ms="catalogPage = 1; fetchCatalogs()" placeholder="Поиск по серии, разделу или описанию..." class="input input-pdf w-full rounded-xl pl-9 pr-11 py-2 text-sm">
+                <span x-show="!catalogSearchQuery" class="kbd hidden lg:inline-flex items-center absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">/</span>
+                <button x-show="catalogSearchQuery" @click="catalogSearchQuery = ''; catalogPage = 1; fetchCatalogs()" title="Очистить" class="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover-text-pdf p-1 rounded-lg">
+                    <svg class="ico ico-sm"><use href="#i-close"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Тумблер темы + Корзины + Профиль -->
+        <div class="flex items-center gap-2 shrink-0">
+            <button type="button" @click="toggleTheme()" class="btn p-2 rounded-xl" :title="uiTheme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'" :aria-label="uiTheme === 'dark' ? 'Светлая тема' : 'Тёмная тема'">
+                <svg x-show="uiTheme === 'dark'" class="ico"><use href="#i-sun"/></svg>
+                <svg x-show="uiTheme !== 'dark'" x-cloak class="ico"><use href="#i-moon"/></svg>
+            </button>
+
+            <button x-show="activeTab === 'photos'" @click="cartOpen = true" class="btn-primary-photo px-3 sm:px-3.5 py-2 text-xs sm:text-[13px] font-semibold rounded-xl">
+                <svg class="ico"><use href="#i-cart"/></svg>
+                <span class="hidden sm:inline">Корзина</span>
+                <span class="btn-counter font-mono text-[11px] min-w-[20px] text-center px-1.5 py-0.5 rounded-full leading-none" x-text="cart.length"></span>
+            </button>
+
+            <button x-show="activeTab === 'catalog'" x-cloak @click="catalogCartOpen = true" class="btn-primary-pdf px-3 sm:px-3.5 py-2 text-xs sm:text-[13px] font-semibold rounded-xl">
+                <svg class="ico"><use href="#i-cart"/></svg>
+                <span class="hidden sm:inline">Корзина PDF</span>
+                <span class="btn-counter font-mono text-[11px] min-w-[20px] text-center px-1.5 py-0.5 rounded-full leading-none" x-text="catalogCart.length"></span>
+            </button>
+
+            <div x-show="currentUser" x-cloak class="flex items-center gap-1.5 pl-2 border-l border-line">
+                <span class="hidden xl:inline text-xs text-muted font-mono px-1" x-text="currentUser"></span>
+                <button @click="logout()" title="Выйти из аккаунта" class="btn p-2 rounded-xl">
+                    <svg class="ico ico-sm"><use href="#i-logout"/></svg>
+                </button>
+            </div>
+        </div>
+    </div>
+</header>

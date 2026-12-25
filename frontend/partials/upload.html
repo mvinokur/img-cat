@@ -1,0 +1,105 @@
+<template x-if="isUploadPage">
+    <div class="min-h-screen py-8 px-4 lg:px-6">
+        <div class="max-w-5xl mx-auto space-y-5">
+            <div class="dock rounded-2xl p-5 lg:p-6 flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-4 min-w-0">
+                    <div class="brand-mark w-11 h-11 rounded-xl flex items-center justify-center shrink-0">
+                        <svg class="ico ico-lg"><use href="#i-upload"/></svg>
+                    </div>
+                    <div class="min-w-0">
+                        <h1 class="text-xl lg:text-2xl font-bold text-main tracking-tight">Загрузка медиафайлов</h1>
+                        <p class="text-xs lg:text-sm text-muted mt-0.5">Перетащите <span class="font-mono text-photo">.zip</span> с папками «Экспорт(без фона)» и «Экспорт(белый фон)» или отдельные <span class="font-mono text-photo">.jpg/.png</span></p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" @click="toggleTheme()" class="btn p-2 rounded-xl" :title="uiTheme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'">
+                        <svg x-show="uiTheme === 'dark'" class="ico"><use href="#i-sun"/></svg>
+                        <svg x-show="uiTheme !== 'dark'" x-cloak class="ico"><use href="#i-moon"/></svg>
+                    </button>
+                    <a href="/" class="btn px-4 py-2 text-xs font-semibold rounded-xl">
+                        <svg class="ico ico-sm"><use href="#i-arrow-left"/></svg>
+                        <span>В каталог</span>
+                    </a>
+                    <button x-show="currentUser" x-cloak @click="logout()" class="btn px-3 py-2 text-xs font-medium rounded-xl">
+                        <svg class="ico ico-sm"><use href="#i-logout"/></svg>
+                        <span>Выйти</span>
+                    </button>
+                </div>
+            </div>
+
+            <div x-show="authChecked && currentUser && !canUpload" x-cloak class="pill-amber rounded-2xl p-5 space-y-1">
+                <h2 class="font-bold text-sm flex items-center gap-2">
+                    <svg class="ico ico-sm"><use href="#i-alert"/></svg> Недостаточно прав
+                </h2>
+                <p class="text-sm">У пользователя <span class="font-mono font-semibold" x-text="currentUser"></span> нет прав на загрузку файлов и изменение словаря категорий.</p>
+            </div>
+
+            <div x-show="currentUser && canUpload" x-cloak
+                @dragover.prevent="dragOver = true"
+                @dragleave.prevent="dragOver = false"
+                @drop.prevent="handleDrop($event)"
+                @click="$refs.fileInput.click()"
+                :class="dragOver ? 'is-over' : ''"
+                class="drop-zone rounded-2xl p-12 lg:p-16 text-center cursor-pointer"
+            >
+                <input type="file" multiple accept=".jpg,.jpeg,.png,.zip" x-ref="fileInput" @change="handleFileSelect($event)" class="hidden">
+                <div x-show="!uploading" class="flex flex-col items-center">
+                    <div class="brand-mark w-14 h-14 rounded-2xl flex items-center justify-center mb-4">
+                        <svg class="ico ico-xl"><use href="#i-upload"/></svg>
+                    </div>
+                    <p class="text-base lg:text-lg font-semibold text-main">Перетащите файлы или ZIP-архив сюда</p>
+                    <p class="text-xs text-muted mt-1.5">либо нажмите в любую область для выбора на компьютере</p>
+                </div>
+                <div x-show="uploading" class="space-y-3">
+                    <div class="inline-block w-9 h-9 border-2 border-current border-t-transparent text-photo rounded-full animate-spin"></div>
+                    <p class="text-photo font-medium text-sm">Загрузка и обработка файлов... Пожалуйста, не закрывайте страницу.</p>
+                </div>
+            </div>
+
+            <div x-show="uploadReport" x-cloak class="flex flex-col gap-3">
+                <div x-show="uploadReport?.rejected?.length > 0" class="pill-rose rounded-2xl p-5">
+                    <h3 class="font-bold text-sm mb-2">Отклонено (не загружено): <span class="font-mono" x-text="uploadReport.rejected.length"></span></h3>
+                    <ul class="text-xs space-y-1 max-h-48 overflow-y-auto list-disc pl-5 thin-scroll">
+                        <template x-for="item in uploadReport.rejected"><li x-text="item"></li></template>
+                    </ul>
+                </div>
+                <div x-show="uploadReport?.outdated?.length > 0" class="pill-amber rounded-2xl p-5">
+                    <h3 class="font-bold text-sm mb-2">Пропущено (в базе более свежая версия): <span class="font-mono" x-text="uploadReport.outdated.length"></span></h3>
+                    <ul class="text-xs space-y-1 max-h-48 overflow-y-auto list-disc pl-5 thin-scroll">
+                        <template x-for="item in uploadReport.outdated"><li x-text="item"></li></template>
+                    </ul>
+                </div>
+                <div x-show="uploadReport?.uploaded?.length > 0" class="pill-emerald rounded-2xl p-5">
+                    <h3 class="font-bold text-sm mb-2">Успешно загружено / обновлено: <span class="font-mono" x-text="uploadReport.uploaded.length"></span></h3>
+                    <ul class="text-xs space-y-1 max-h-48 overflow-y-auto list-disc pl-5 thin-scroll">
+                        <template x-for="item in uploadReport.uploaded"><li x-text="item"></li></template>
+                    </ul>
+                </div>
+            </div>
+
+            <div x-show="currentUser && canUpload" x-cloak class="panel p-6 rounded-2xl space-y-4">
+                <div>
+                    <h2 class="text-base font-bold text-main">Словарь расшифровки префиксов</h2>
+                    <p class="text-xs text-muted mt-1">Укажите код (например, <code class="font-mono pill-sky px-1.5 py-0.5 rounded">SV</code> или <code class="font-mono pill-sky px-1.5 py-0.5 rounded">SV-FD</code>) и его название. Чтобы удалить перевод, оставьте название пустым.</p>
+                </div>
+                <div class="flex flex-wrap gap-2.5">
+                    <input type="text" x-model="dictPrefix" placeholder="Код (напр. SV-FD)" class="input rounded-xl px-3.5 py-2 text-sm font-mono uppercase w-48">
+                    <input type="text" x-model="dictTitle" placeholder="Название категории (напр. Клапаны прямого действия)" class="input rounded-xl px-3.5 py-2 text-sm flex-1 min-w-[200px]">
+                    <button @click="saveDictionary()" class="btn-primary-photo px-5 py-2 text-sm font-semibold rounded-xl">Сохранить</button>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                    <template x-for="(title, prefix) in dictionary" :key="prefix">
+                        <div class="surface-sub flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs">
+                            <div class="min-w-0 pr-2 truncate">
+                                <span class="font-mono font-bold text-photo" x-text="prefix"></span>
+                                <span class="text-muted mx-1.5">→</span>
+                                <span class="text-main" x-text="title"></span>
+                            </div>
+                            <button @click="dictPrefix = prefix; dictTitle = title" class="text-[11px] text-muted hover-text-photo shrink-0 font-medium">Изменить</button>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </div>
+    </div>
+</template>

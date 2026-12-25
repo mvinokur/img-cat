@@ -1,0 +1,207 @@
+<!-- Карточка товара (Фото) -->
+<div data-block="modal-product" x-show="activeProduct" x-cloak class="modal-backdrop fixed inset-0 z-40 flex items-center justify-center p-3 lg:p-6" @click.self="closeModal()">
+    <template x-if="activeProduct">
+        <div class="modal rounded-2xl max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 border-b border-line space-y-3 shrink-0">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h2 class="text-lg lg:text-xl font-bold font-mono text-main break-all" x-text="activeProduct.sku"></h2>
+                            <button type="button" @click="copySku(activeProduct.sku)" :class="copiedSku === activeProduct.sku ? 'pill-emerald' : 'btn'" class="text-[11px] px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5 cursor-pointer">
+                                <svg x-show="copiedSku !== activeProduct.sku" class="ico ico-sm"><use href="#i-copy"/></svg>
+                                <svg x-show="copiedSku === activeProduct.sku" x-cloak class="ico ico-sm"><use href="#i-check"/></svg>
+                                <span x-text="copiedSku === activeProduct.sku ? 'Скопировано' : 'Копировать'"></span>
+                            </button>
+                            <button x-show="canUpload && !renameOpen" type="button" @click="openRename()" class="pill-sky text-[11px] px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5 cursor-pointer">
+                                <svg class="ico ico-sm"><use href="#i-edit"/></svg> Переименовать серию
+                            </button>
+                            <button x-show="canDelete" type="button" @click="confirmDeleteSeries(activeProduct)" class="btn-danger text-[11px] px-2.5 py-1 rounded-lg font-medium">
+                                <svg class="ico ico-sm"><use href="#i-trash"/></svg> Удалить серию
+                            </button>
+                        </div>
+                        <p class="text-xs text-muted mt-1" x-text="categoryBreadcrumb(activeProduct)"></p>
+                    </div>
+
+                    <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                        <div class="seg-rail inline-flex rounded-xl p-0.5 text-[11px] font-mono font-semibold">
+                            <button type="button" @click="modalFormat = 'png'" :class="modalFormat === 'png' ? 'seg-active-photo' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">PNG</button>
+                            <button type="button" @click="modalFormat = 'jpg'" :class="modalFormat === 'jpg' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">JPG</button>
+                        </div>
+                        <div class="seg-rail inline-flex rounded-xl p-0.5 text-[11px] font-medium" title="Фон для проверки обтравки">
+                            <button type="button" @click="setModalBgMode('glass')" :class="modalBgMode === 'glass' ? 'seg-active-photo' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Базовый</button>
+                            <button type="button" @click="setModalBgMode('checker')" :class="modalBgMode === 'checker' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Сетка</button>
+                            <button type="button" @click="setModalBgMode('light')" :class="modalBgMode === 'light' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Белый</button>
+                        </div>
+                        <button @click="closeModal()" class="btn p-2 rounded-xl" title="Закрыть (Esc)">
+                            <svg class="ico"><use href="#i-close"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <form x-show="canUpload && renameOpen" @submit.prevent="submitRename()" class="stat-tile-photo rounded-xl p-3.5 space-y-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <input type="text" x-model="renameValue" placeholder="Новый артикул (напр. SC-D-C-30)" class="input flex-1 min-w-[220px] rounded-xl px-3.5 py-2 text-sm font-mono" :disabled="renaming" required>
+                        <button type="submit" :disabled="renaming || !renameValue.trim()" class="btn-primary-photo px-4 py-2 rounded-xl text-xs font-semibold" x-text="renaming ? 'Сохраняем...' : 'Сохранить'"></button>
+                        <button type="button" @click="renameOpen = false; renameError = ''" :disabled="renaming" class="btn px-3.5 py-2 rounded-xl text-xs font-medium">Отмена</button>
+                    </div>
+                    <p class="text-[11px] text-sub">Переименуются карточка, все ракурсы (суффиксы <code class="font-mono">_1, _2...</code> сохранятся) и файлы на диске. При смене префикса файлы переедут в папку новой категории.</p>
+                    <p x-show="renameError" x-text="renameError" class="text-xs text-pdf font-medium"></p>
+                </form>
+            </div>
+
+            <div class="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 thin-scroll">
+                <template x-for="(angle, idx) in activeProduct.angles" :key="angle.id">
+                    <div class="surface-sub rounded-2xl p-3.5 flex flex-col justify-between">
+                        <div :class="modalBgMode === 'checker' ? 'modal-stage-checker' : (modalBgMode === 'light' ? 'modal-stage-light' : 'modal-stage-glass')" class="aspect-[4/3] rounded-xl flex items-center justify-center overflow-hidden mb-3.5 relative p-2.5">
+                            <img x-show="getAngleSrc(angle, 'modal')" :src="getAngleSrc(angle, 'modal')" @error="onAngleImgError(angle, 'modal')" :class="isAngleCutout(angle, 'modal') ? 'max-h-full max-w-full object-contain' : (modalBgMode === 'light' ? 'max-h-full max-w-full object-contain' : 'jpg-mat p-1.5 max-h-[95%] max-w-[95%] object-contain')">
+                            <span class="badge-overlay absolute top-2 left-2 font-mono text-[10px] font-semibold px-2 py-0.5 rounded-lg" x-text="'#' + (idx + 1) + (idx === 0 ? ' главное' : '')"></span>
+                            <span x-show="isAngleCutout(angle, 'modal')" class="pill-sky absolute bottom-2 right-2 font-mono text-[9px] font-bold px-1.5 py-0.5 rounded">PNG α</span>
+                        </div>
+                        <div>
+                            <div class="flex items-center justify-between gap-2 mb-2.5">
+                                <span class="font-semibold text-sm text-main" x-text="angle.angle_num === 0 ? 'Без номера (базовое)' : ('Ракурс _' + angle.angle_num)"></span>
+                                <div class="flex gap-1 text-[10px] font-mono font-bold shrink-0">
+                                    <span :class="angle.jpg_path ? 'pill-sky' : 'pill-rose line-through opacity-75'" class="px-1.5 py-0.5 rounded">JPG</span>
+                                    <span :class="angle.png_path ? 'pill-violet' : 'pill-rose line-through opacity-75'" class="px-1.5 py-0.5 rounded">PNG</span>
+                                </div>
+                            </div>
+                            <div x-show="canUpload && activeProduct.angles.length > 1" class="flex items-center gap-1.5 mb-2.5">
+                                <button type="button" @click="moveAngle(idx, -1)" :disabled="idx === 0 || reordering" title="Сдвинуть влево" class="btn px-2.5 py-1.5 rounded-lg"><svg class="ico ico-sm"><use href="#i-arrow-left"/></svg></button>
+                                <button type="button" @click="moveAngle(idx, 1)" :disabled="idx === activeProduct.angles.length - 1 || reordering" title="Сдвинуть вправо" class="btn px-2.5 py-1.5 rounded-lg"><svg class="ico ico-sm"><use href="#i-arrow-right"/></svg></button>
+                                <button type="button" x-show="idx > 0" @click="makeAngleFirst(idx)" :disabled="reordering" class="pill-amber flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-45">
+                                    <svg class="ico ico-sm"><use href="#i-star"/></svg> Сделать главным
+                                </button>
+                            </div>
+                            <div class="flex flex-wrap gap-1.5">
+                                <a x-show="angle.jpg_path" :href="'/storage/originals/' + angle.jpg_path + '?v=' + (angle.version || 0)" download class="btn flex-1 py-1.5 px-2 rounded-xl text-xs font-medium"><svg class="ico ico-sm"><use href="#i-download"/></svg> JPG</a>
+                                <a x-show="angle.png_path" :href="'/storage/originals/' + angle.png_path + '?v=' + (angle.version || 0)" download class="btn flex-1 py-1.5 px-2 rounded-xl text-xs font-medium"><svg class="ico ico-sm"><use href="#i-download"/></svg> PNG</a>
+                                <div class="w-full flex gap-1.5 mt-0.5">
+                                    <button @click="toggleAngleInCart(activeProduct, angle)" :class="isAngleInCart(angle.id) ? 'btn-primary-green' : 'btn-primary-photo'" class="flex-1 py-2 rounded-xl text-xs font-semibold">
+                                        <svg x-show="isAngleInCart(angle.id)" class="ico ico-sm"><use href="#i-check"/></svg>
+                                        <svg x-show="!isAngleInCart(angle.id)" class="ico ico-sm"><use href="#i-plus"/></svg>
+                                        <span x-text="isAngleInCart(angle.id) ? 'В корзине' : 'В корзину'"></span>
+                                    </button>
+                                    <button x-show="canDelete" @click="confirmDeleteAngle(activeProduct, angle)" title="Удалить это фото" class="btn-danger px-3 py-2 rounded-xl shrink-0">
+                                        <svg class="ico ico-sm"><use href="#i-trash"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </template>
+</div>
+
+<!-- Корзина Фото -->
+<div data-block="drawer-photo-cart" x-show="cartOpen" x-cloak class="modal-backdrop fixed inset-0 z-40 flex justify-end" @click.self="cartOpen = false">
+    <div class="drawer drawer-photo w-full max-w-md h-full flex flex-col">
+        <div class="p-5 border-b border-line flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <span class="brand-mark w-9 h-9 rounded-xl flex items-center justify-center"><svg class="ico"><use href="#i-cart"/></svg></span>
+                <div>
+                    <h2 class="font-bold text-base text-main">Корзина экспорта</h2>
+                    <p class="text-[11px] font-mono text-muted" x-text="'Позиций: ' + cart.length"></p>
+                </div>
+            </div>
+            <button @click="cartOpen = false" class="btn p-2 rounded-xl"><svg class="ico"><use href="#i-close"/></svg></button>
+        </div>
+        <div class="flex-1 overflow-y-auto p-4 space-y-2 thin-scroll">
+            <div x-show="cart.length === 0" class="text-center text-muted py-16 text-sm space-y-2">
+                <div class="surface-sub w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"><svg class="ico ico-lg"><use href="#i-cart"/></svg></div>
+                <p>Корзина пуста</p>
+                <p class="text-xs">Добавьте отдельные ракурсы или целые серии из каталога.</p>
+            </div>
+            <template x-for="item in cart" :key="item.angle_id">
+                <div class="surface-sub flex items-center justify-between p-3 rounded-xl text-xs gap-2">
+                    <div class="min-w-0">
+                        <div class="font-mono font-bold text-main break-all" x-text="item.sku"></div>
+                        <div class="text-muted mt-0.5" x-text="(item.angle_num === 0 ? 'Без номера' : ('Ракурс _' + item.angle_num)) + ' • ' + [item.has_jpg ? 'JPG' : '', item.has_png ? 'PNG' : ''].filter(Boolean).join(' + ')"></div>
+                    </div>
+                    <button @click="removeFromCart(item.angle_id)" class="btn-danger px-2.5 py-1.5 rounded-lg shrink-0 text-[11px] font-medium">Убрать</button>
+                </div>
+            </template>
+        </div>
+        <div x-show="cart.length > 0" class="p-5 border-t border-line surface-sub space-y-4">
+            <div>
+                <label class="block text-[10px] font-bold uppercase tracking-[0.12em] text-muted mb-2">Форматы в архиве</label>
+                <div class="grid grid-cols-3 gap-1.5 text-xs font-semibold">
+                    <button @click="exportFormat = 'jpg'" :class="exportFormat === 'jpg' ? 'seg-active-photo' : 'btn'" class="py-2 rounded-xl cursor-pointer">Только JPG</button>
+                    <button @click="exportFormat = 'png'" :class="exportFormat === 'png' ? 'seg-active-photo' : 'btn'" class="py-2 rounded-xl cursor-pointer">Только PNG</button>
+                    <button @click="exportFormat = 'both'" :class="exportFormat === 'both' ? 'seg-active-photo' : 'btn'" class="py-2 rounded-xl cursor-pointer">JPG + PNG</button>
+                </div>
+            </div>
+            <label class="flex items-center gap-2.5 text-xs text-sub cursor-pointer select-none">
+                <input type="checkbox" x-model="groupBySku" class="check">
+                <span>Разложить внутри архива по папкам артикулов</span>
+            </label>
+            <div class="flex gap-2">
+                <button @click="clearCart()" class="btn px-4 py-2.5 rounded-xl text-xs font-semibold">Очистить</button>
+                <button @click="downloadCart()" :disabled="exporting" class="btn-primary-green flex-1 py-2.5 rounded-xl text-xs sm:text-sm font-bold">
+                    <svg class="ico ico-sm"><use href="#i-download"/></svg>
+                    <span x-text="exporting ? 'Формирование ZIP...' : 'Скачать ZIP-архив'"></span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Удаление серии -->
+<div x-show="productToDelete" x-cloak class="modal-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" @click.self="productToDelete = null">
+    <template x-if="productToDelete">
+        <div class="modal rounded-2xl max-w-md w-full p-6 space-y-4">
+            <h3 class="text-lg font-bold text-main">Удалить всю серию фото?</h3>
+            <p class="text-sm text-sub leading-relaxed">Будет удалена карточка <span class="font-mono font-bold text-pdf" x-text="productToDelete.sku"></span>, все её ракурсы (<span class="font-mono" x-text="productToDelete.angles.length"></span>) и файлы JPG/PNG с диска. Это действие нельзя отменить.</p>
+            <div class="flex justify-end gap-2 pt-2">
+                <button @click="productToDelete = null" :disabled="deleting" class="btn px-4 py-2 rounded-xl text-xs font-semibold">Отмена</button>
+                <button @click="deleteSeries()" :disabled="deleting" class="btn-primary-pdf px-4 py-2 rounded-xl text-xs font-semibold" x-text="deleting ? 'Удаление...' : 'Да, удалить'"></button>
+            </div>
+        </div>
+    </template>
+</div>
+
+<!-- Удаление одного фото -->
+<div x-show="angleToDelete" x-cloak class="modal-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" @click.self="angleToDelete = null">
+    <template x-if="angleToDelete">
+        <div class="modal rounded-2xl max-w-md w-full p-6 space-y-4">
+            <h3 class="text-lg font-bold text-main">Удалить это фото?</h3>
+            <p class="text-sm text-sub leading-relaxed">Будет удалён <span class="font-semibold text-main" x-text="angleToDelete.angle.angle_num === 0 ? 'базовый ракурс (без номера)' : ('ракурс _' + angleToDelete.angle.angle_num)"></span> товара <span class="font-mono font-bold text-pdf" x-text="angleToDelete.product.sku"></span> (JPG, PNG и превью).</p>
+            <p x-show="angleToDelete.product.angles.length <= 1" class="pill-amber text-xs p-3 rounded-xl">Это последнее фото в серии — карточка товара тоже будет удалена.</p>
+            <div class="flex justify-end gap-2 pt-2">
+                <button @click="angleToDelete = null" :disabled="deletingAngle" class="btn px-4 py-2 rounded-xl text-xs font-semibold">Отмена</button>
+                <button @click="deleteSingleAngle()" :disabled="deletingAngle" class="btn-primary-pdf px-4 py-2 rounded-xl text-xs font-semibold" x-text="deletingAngle ? 'Удаление...' : 'Да, удалить'"></button>
+            </div>
+        </div>
+    </template>
+</div>
+
+<!-- Выборка по списку артикулов -->
+<div x-show="listModalOpen" x-cloak class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4" @click.self="listModalOpen = false">
+    <div class="modal rounded-2xl max-w-lg w-full p-6 space-y-4">
+        <div class="flex items-center justify-between">
+            <h3 class="text-lg font-bold text-main flex items-center gap-2"><svg class="ico text-photo"><use href="#i-list"/></svg> Выборка по списку артикулов</h3>
+            <button @click="listModalOpen = false" class="btn p-1.5 rounded-xl"><svg class="ico"><use href="#i-close"/></svg></button>
+        </div>
+        <p class="text-xs text-muted leading-relaxed">Вставьте артикулы по одному на строку (можно прямо из Excel, 1С или чата — хвост после пробела отбрасывается):</p>
+        <textarea x-model="skuListText" rows="8" placeholder="SV-D-EE-52-08-AC110&#10;SA-FU40-15&#10;SA-FU20-08" class="input w-full rounded-xl p-3.5 text-sm font-mono thin-scroll"></textarea>
+        <div x-show="unmatchedSkus.length > 0" class="pill-amber rounded-xl p-3.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+                <p class="text-xs font-semibold">Не найдено в каталоге (<span class="font-mono" x-text="unmatchedSkus.length"></span>):</p>
+                <button type="button" @click="copyUnmatched()" class="btn text-[11px] px-2.5 py-1 rounded-lg font-medium">Скопировать</button>
+            </div>
+            <div class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto thin-scroll">
+                <template x-for="item in unmatchedSkus" :key="item">
+                    <span class="surface-sub px-2 py-0.5 rounded text-xs font-mono text-main" x-text="item"></span>
+                </template>
+            </div>
+        </div>
+        <div class="flex justify-between items-center pt-1">
+            <button @click="clearSkuList()" class="btn px-4 py-2 rounded-xl text-xs font-semibold">Сбросить список</button>
+            <div class="flex gap-2">
+                <button @click="listModalOpen = false" class="btn px-4 py-2 rounded-xl text-xs font-semibold">Отмена</button>
+                <button @click="applySkuList()" class="btn-primary-photo px-4 py-2 rounded-xl text-xs font-semibold">Показать товары</button>
+            </div>
+        </div>
+    </div>
+</div>

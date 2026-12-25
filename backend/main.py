@@ -74,22 +74,59 @@ app.mount("/assets", StaticFiles(directory=FRONTEND_ASSETS_DIR), name="frontend-
 ZIP_FALLBACK_TZ = timezone(timedelta(hours=ZIP_TZ_OFFSET_HOURS))
 
 
-def _asset_version(filename: str) -> int:
+_INCLUDE_RE = re.compile(r"<!--\s*@include\s+([A-Za-z0-9_./-]+)\s*-->")
+_LOCAL_ASSET_RE = re.compile(r'((?:href|src)="/assets/)([A-Za-z0-9_./-]+)(")')
+
+
+def _asset_version(rel_path: str) -> int:
     try:
-        return int(os.path.getmtime(os.path.join(FRONTEND_ASSETS_DIR, filename)))
+        real_base = os.path.realpath(FRONTEND_ASSETS_DIR)
+        real_target = os.path.realpath(os.path.join(FRONTEND_ASSETS_DIR, rel_path))
+        if os.path.commonpath([real_base, real_target]) != real_base:
+            return 0
+        return int(os.path.getmtime(real_target))
     except OSError:
         return 0
+
+
+def _expand_html_includes(html: str, seen: set[str] | None = None, depth: int = 0) -> str:
+    if depth > 5:
+        return html
+    if seen is None:
+        seen = set()
+    real_root = os.path.realpath(FRONTEND_DIR)
+
+    def _replace(match: re.Match) -> str:
+        rel_path = match.group(1)
+        real_file = os.path.realpath(os.path.join(FRONTEND_DIR, rel_path))
+        if os.path.commonpath([real_root, real_file]) != real_root:
+            return ""
+        if real_file in seen or not os.path.isfile(real_file):
+            return ""
+        seen.add(real_file)
+        try:
+            with open(real_file, "r", encoding="utf-8") as f:
+                content = f.read()
+            return _expand_html_includes(content, seen, depth + 1)
+        finally:
+            seen.discard(real_file)
+
+    return _INCLUDE_RE.sub(_replace, html)
 
 
 def _render_frontend_index() -> HTMLResponse:
     with open(FRONTEND_INDEX, "r", encoding="utf-8") as f:
         html = f.read()
-    css_v = _asset_version("themes.css")
-    js_v = _asset_version("app.js")
-    if css_v:
-        html = html.replace('href="/assets/themes.css"', f'href="/assets/themes.css?v={css_v}"', 1)
-    if js_v:
-        html = html.replace('src="/assets/app.js"', f'src="/assets/app.js?v={js_v}"', 1)
+    html = _expand_html_includes(html)
+
+    def _stamp_asset(match: re.Match) -> str:
+        prefix, rel_path, quote = match.groups()
+        ver = _asset_version(rel_path)
+        if ver:
+            return f"{prefix}{rel_path}?v={ver}{quote}"
+        return match.group(0)
+
+    html = _LOCAL_ASSET_RE.sub(_stamp_asset, html)
     return HTMLResponse(content=html, headers={"Cache-Control": "no-cache"})
 
 

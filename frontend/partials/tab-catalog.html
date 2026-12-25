@@ -1,0 +1,198 @@
+<div data-block="tab-catalog" x-show="activeTab === 'catalog'" x-cloak class="flex-1 flex flex-col">
+    <!-- Фиксированный тулбар Каталога -->
+    <div class="sticky top-[74px] z-20 mx-3 lg:mx-5">
+        <div class="dock rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <button type="button" @click="toggleCatalogSidebar()" :class="catalogSidebarOpen ? 'seg-active-pdf' : 'btn'" class="px-3 py-1.5 font-medium rounded-xl flex items-center gap-1.5 relative shrink-0 cursor-pointer" :title="catalogSidebarOpen ? 'Скрыть панель разделов' : 'Показать панель разделов'">
+                    <svg class="ico ico-sm"><use href="#i-sidebar"/></svg>
+                    <span class="hidden sm:inline">Разделы</span>
+                    <span x-show="!catalogSidebarOpen && selectedSection" class="w-2 h-2 rounded-full bg-current absolute -top-0.5 -right-0.5"></span>
+                </button>
+                <span class="h-4 w-px border-l border-line hidden sm:inline-block"></span>
+                <span class="text-muted font-medium flex items-center gap-1.5">
+                    <span>Найдено:</span>
+                    <strong class="font-mono text-main" x-text="totalCatalogs"></strong>
+                </span>
+                <template x-if="selectedSection">
+                    <span class="pill-rose px-2.5 py-0.5 rounded-full font-medium text-[11px]" x-text="selectedSection"></span>
+                </template>
+                <button x-show="selectedSection || catalogSearchQuery" @click="resetCatalogFilters()" class="text-pdf hover:underline font-medium cursor-pointer">Сбросить всё</button>
+
+                <span class="h-4 w-px border-l border-line hidden md:inline-block"></span>
+
+                <button type="button" @click="openCatalogMap()" class="btn px-2.5 py-1.5 rounded-xl font-medium">
+                    <svg class="ico ico-sm"><use href="#i-map"/></svg>
+                    <span class="hidden sm:inline">Карта каталога</span>
+                    <span class="sm:hidden">Карта</span>
+                </button>
+                <button type="button" @click="openFullCatalogModal()" class="btn px-2.5 py-1.5 rounded-xl font-medium">
+                    <svg class="ico ico-sm"><use href="#i-book"/></svg>
+                    <span class="hidden sm:inline">Скачать полный каталог</span>
+                    <span class="sm:hidden">Полный</span>
+                </button>
+                <button type="button" @click="generatorModalOpen = true" class="btn-gen px-2.5 py-1.5 rounded-xl font-medium">
+                    <svg class="ico ico-sm"><use href="#i-wand"/></svg>
+                    <span class="hidden sm:inline">Генератор для клиента</span>
+                    <span class="sm:hidden">Генератор</span>
+                </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button x-show="canUpload" type="button" @click="syncCatalogsNow()" :disabled="catalogSyncing" class="pill-emerald px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
+                    <span :class="catalogSyncing ? 'animate-spin inline-flex' : 'inline-flex'"><svg class="ico ico-sm"><use href="#i-refresh"/></svg></span>
+                    <span x-text="catalogSyncing ? 'Синхронизация...' : 'Синхронизировать'"></span>
+                </button>
+                <div class="seg-rail inline-flex rounded-xl p-0.5 text-xs font-medium">
+                    <button type="button" @click="setCatalogSort('name')" :class="catalogSort === 'name' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">По имени</button>
+                    <button type="button" @click="setCatalogSort('mtime')" :class="catalogSort === 'mtime' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">По дате</button>
+                    <button type="button" @click="setCatalogSort('updated')" :class="catalogSort === 'updated' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Обновлённые</button>
+                </div>
+                <div class="seg-rail inline-flex rounded-xl p-0.5 text-xs font-mono font-medium">
+                    <button type="button" @click="setCatalogLimit(48)" :class="catalogLimit === 48 ? 'seg-active' : 'seg-idle'" class="px-2 py-1 rounded-[9px] cursor-pointer">48</button>
+                    <button type="button" @click="setCatalogLimit(96)" :class="catalogLimit === 96 ? 'seg-active' : 'seg-idle'" class="px-2 py-1 rounded-[9px] cursor-pointer">96</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Рабочая область PDF -->
+    <div class="w-full px-3 lg:px-5 pt-4 pb-8 flex-1 flex flex-col gap-4">
+        <div class="flex flex-col md:flex-row gap-4 items-start flex-1">
+            <aside x-show="catalogSidebarOpen" x-cloak class="w-full md:w-64 lg:w-72 shrink-0 md:sticky md:top-[136px] md:max-h-[calc(100vh-152px)] flex flex-col gap-3">
+                <div class="panel p-3.5 rounded-2xl flex flex-col min-h-0 flex-1">
+                    <div class="flex items-center justify-between mb-3 shrink-0 px-1">
+                        <h2 class="font-bold text-[11px] uppercase tracking-[0.12em] text-muted">Разделы</h2>
+                        <div class="flex items-center gap-2">
+                            <button x-show="selectedSection" @click="selectSection('')" class="text-[11px] text-pdf hover:underline font-medium cursor-pointer">Сбросить</button>
+                            <button @click="toggleCatalogSidebar()" class="text-muted hover-text-pdf p-1 rounded-lg cursor-pointer" title="Скрыть разделы">
+                                <svg class="ico ico-sm"><use href="#i-close"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-1 text-sm overflow-y-auto flex-1 min-h-0 max-h-72 md:max-h-none pr-1 thin-scroll">
+                        <button @click="selectSection('')" :class="!selectedSection ? 'nav-active-pdf' : 'nav-item'" class="w-full text-left px-3 py-2 rounded-xl flex justify-between items-center text-[13px] cursor-pointer">
+                            <span>Все разделы</span>
+                            <span class="font-mono text-[11px] opacity-70 shrink-0" x-text="catalogPdfStats.total_catalogs"></span>
+                        </button>
+                        <template x-for="sec in catalogSections" :key="sec.name">
+                            <button @click="selectSection(sec.name)" :class="selectedSection === sec.name ? 'nav-active-pdf' : 'nav-item'" class="w-full text-left px-3 py-2 rounded-xl flex justify-between items-center gap-2 text-[13px] cursor-pointer">
+                                <span class="truncate" :title="sec.name" x-text="sec.name"></span>
+                                <span class="font-mono text-[11px] text-muted shrink-0" x-text="sec.count"></span>
+                            </button>
+                        </template>
+                    </div>
+                </div>
+
+                <div class="panel p-3 rounded-2xl shrink-0 space-y-2">
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <div class="stat-tile-pdf rounded-xl px-2.5 py-2">
+                            <div class="text-[9px] uppercase tracking-wider text-pdf font-semibold">Серий</div>
+                            <div class="font-mono text-sm font-bold text-main mt-0.5 tabular-nums" x-text="catalogPdfStats.total_catalogs"></div>
+                        </div>
+                        <div class="stat-tile rounded-xl px-2.5 py-2">
+                            <div class="text-[9px] uppercase tracking-wider text-muted font-semibold">Стр.</div>
+                            <div class="font-mono text-sm font-bold text-main mt-0.5 tabular-nums" x-text="catalogPdfStats.total_pages"></div>
+                        </div>
+                        <div class="stat-tile rounded-xl px-2.5 py-2 flex flex-col justify-between">
+                            <div class="text-[9px] uppercase tracking-wider text-muted font-semibold">Вес</div>
+                            <div class="font-mono text-[11px] font-bold text-main mt-0.5 truncate" x-text="catalogPdfStats.size_human || '0 Б'"></div>
+                        </div>
+                    </div>
+                    <p x-show="!catalogPdfStats.pypdf_available" class="pill-amber text-[10px] rounded-xl px-2.5 py-1.5">
+                        Для подсчёта страниц установите <code class="font-mono font-bold">pypdf</code> в venv.
+                    </p>
+                </div>
+            </aside>
+
+            <!-- Сетка PDF -->
+            <main class="flex-1 min-w-0 w-full flex flex-col gap-4">
+                <div x-show="catalogLoading" class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 218px), 1fr));">
+                    <template x-for="n in 8" :key="'sk-c-' + n">
+                        <div class="panel rounded-2xl overflow-hidden flex flex-col">
+                            <div class="aspect-square skeleton border-b border-line"></div>
+                            <div class="p-3.5 space-y-2.5">
+                                <div class="h-2.5 w-1/2 rounded skeleton"></div>
+                                <div class="h-4 w-3/4 rounded skeleton"></div>
+                                <div class="h-8 w-full rounded-xl skeleton"></div>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <div x-show="!catalogLoading && catalogItems.length === 0" class="panel rounded-2xl p-14 text-center space-y-2.5">
+                    <div class="brand-mark-pdf w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"><svg class="ico ico-lg"><use href="#i-doc"/></svg></div>
+                    <p class="font-semibold text-main">PDF-каталоги не найдены</p>
+                    <p class="text-xs text-muted">Поместите файлы вида <code class="font-mono pill-rose px-1.5 py-0.5 rounded">(Раздел)_Серия.pdf</code> в папку <code class="font-mono surface-sub px-1.5 py-0.5 rounded">catalogs/</code> и нажмите «Синхронизировать».</p>
+                </div>
+
+                <div x-show="!catalogLoading && catalogItems.length > 0" class="grid gap-4" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 218px), 1fr));">
+                    <template x-for="cat in catalogItems" :key="cat.id">
+                        <div class="card card-pdf rounded-2xl" @mouseenter="showPdfTooltip(cat, $event)" @mouseleave="hidePdfTooltip()">
+                            <div @click="openCatalogPreview(cat)" class="stage-pdf aspect-square relative cursor-pointer overflow-hidden flex items-center justify-center p-5">
+                                <div class="relative w-[132px] h-[164px] flex items-center justify-center">
+                                    <svg viewBox="0 0 120 150" class="w-full h-full" fill="none">
+                                        <rect class="pdf-svg-back" x="17" y="9" width="96" height="134" rx="8" stroke-width="1.3"/>
+                                        <path class="pdf-svg-body" d="M12 4h66l28 28v108a7 7 0 0 1-7 7H12a7 7 0 0 1-7-7V11a7 7 0 0 1 7-7Z" stroke-width="1.6"/>
+                                        <path class="pdf-svg-fold" d="M78 4v21a7 7 0 0 0 7 7h21" stroke-width="1.5" stroke-linejoin="round"/>
+                                        <rect class="pdf-svg-badge" x="4" y="18" width="46" height="20" rx="5"/>
+                                        <text x="27" y="32" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="800" font-family="Inter, system-ui, sans-serif">PDF</text>
+                                        <line class="pdf-svg-line-1" x1="20" y1="117" x2="90" y2="117" stroke-width="2.5" stroke-linecap="round"/>
+                                        <line class="pdf-svg-line-2" x1="20" y1="127" x2="66" y2="127" stroke-width="2.5" stroke-linecap="round"/>
+                                    </svg>
+                                    <div class="pdf-code-label absolute inset-x-3 top-12 bottom-10 flex items-center justify-center text-center font-mono font-extrabold leading-tight break-words px-1.5 select-none" :class="catalogCardCodeClass(cat.series)" x-text="cat.series"></div>
+                                </div>
+
+                                <div class="absolute top-2.5 left-2.5">
+                                    <span class="badge-overlay font-mono text-[10px] px-2 py-0.5 rounded-lg font-semibold" x-text="formatPagesShort(cat.page_count)"></span>
+                                </div>
+                                <div class="absolute top-2.5 right-2.5">
+                                    <span class="badge-overlay font-mono text-[10px] px-2 py-0.5 rounded-lg font-medium" x-text="cat.size_human"></span>
+                                </div>
+                                <div class="absolute bottom-2.5 left-2.5">
+                                    <span class="badge-overlay text-[10px] px-2 py-0.5 rounded-lg font-mono" x-text="formatDateOnly(cat.file_mtime)"></span>
+                                </div>
+                                <div x-show="cat.change_type === 'updated'" class="absolute bottom-2.5 right-2.5">
+                                    <span class="pill-sky-solid text-[10px] px-2 py-0.5 rounded-lg font-semibold">Обновлён</span>
+                                </div>
+                            </div>
+
+                            <div class="p-3.5 flex-1 flex flex-col justify-between">
+                                <div>
+                                    <div class="text-[11px] text-muted mb-1 truncate" :title="cat.section" x-text="cat.section"></div>
+                                    <div class="flex items-start justify-between gap-1.5">
+                                        <h3 @click="openCatalogPreview(cat)" class="font-bold text-[13.5px] text-main cursor-pointer hover-text-pdf break-words leading-snug" x-text="cat.display_title"></h3>
+                                        <button type="button" @click.stop="copySku(cat.display_title)" title="Скопировать название" :class="copiedSku === cat.display_title ? 'pill-emerald' : 'btn'" class="p-1.5 rounded-lg shrink-0">
+                                            <svg x-show="copiedSku !== cat.display_title" class="ico ico-sm"><use href="#i-copy"/></svg>
+                                            <svg x-show="copiedSku === cat.display_title" x-cloak class="ico ico-sm"><use href="#i-check"/></svg>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="mt-3.5 pt-3 border-t border-line flex items-center gap-1.5">
+                                    <button @click="toggleCatalogInCart(cat)" :class="isCatalogInCart(cat.id) ? 'pill-emerald' : 'btn'" class="flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 truncate cursor-pointer">
+                                        <svg x-show="isCatalogInCart(cat.id)" class="ico ico-sm"><use href="#i-check"/></svg>
+                                        <svg x-show="!isCatalogInCart(cat.id)" class="ico ico-sm"><use href="#i-plus"/></svg>
+                                        <span x-text="isCatalogInCart(cat.id) ? 'В корзине' : 'В корзину'"></span>
+                                    </button>
+                                    <button x-show="canDelete" @click="confirmDeleteCatalog(cat)" title="Удалить PDF-каталог" class="btn-danger p-2 rounded-xl shrink-0">
+                                        <svg class="ico ico-sm"><use href="#i-trash"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+
+                <div x-show="totalCatalogs > catalogLimit" class="pt-4 pb-4 flex items-center justify-center gap-3">
+                    <button @click="catalogPage--; fetchCatalogs(); scrollToTop()" :disabled="catalogPage <= 1" class="btn px-4 py-2 rounded-xl text-xs font-semibold">
+                        <svg class="ico ico-sm"><use href="#i-chev-left"/></svg> Назад
+                    </button>
+                    <span class="panel px-4 py-2 rounded-xl text-xs font-mono text-sub" x-text="'Стр. ' + catalogPage + ' / ' + Math.ceil(totalCatalogs / catalogLimit)"></span>
+                    <button @click="catalogPage++; fetchCatalogs(); scrollToTop()" :disabled="catalogPage >= Math.ceil(totalCatalogs / catalogLimit)" class="btn px-4 py-2 rounded-xl text-xs font-semibold">
+                        Вперёд <svg class="ico ico-sm"><use href="#i-chev-right"/></svg>
+                    </button>
+                </div>
+            </main>
+        </div>
+    </div>
+</div>
