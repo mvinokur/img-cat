@@ -1,0 +1,122 @@
+<!-- ВИД 2: КОМПАКТНАЯ ТАБЛИЦА-СПРАВОЧНИК (с жёстким фильтром разделов) -->
+<div x-show="catalogMapView === 'table'" x-cloak class="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <!-- Зафиксированная строка-фильтр разделов (колёсико, перетаскивание мышью и стрелки) -->
+    <div class="map-table-sec-bar">
+        <span class="text-[11px] uppercase tracking-wider text-muted font-bold mr-1 shrink-0">Разделы:</span>
+        <button
+            type="button"
+            x-show="tableSecOverflow"
+            @click="scrollTableSecBar(-1)"
+            :disabled="!tableSecCanLeft"
+            class="btn p-1 rounded-lg shrink-0"
+            title="Прокрутить разделы влево"
+            aria-label="Прокрутить разделы влево"
+        >
+            <svg class="ico ico-sm"><use href="#i-chev-left"/></svg>
+        </button>
+        <div
+            x-ref="mapTableSecBar"
+            @wheel="onTableSecWheel($event)"
+            @mousedown="onTableSecMouseDown($event)"
+            @scroll.passive="updateTableSecScroll()"
+            @dragstart.prevent
+            :class="tableSecDragging ? 'cursor-grabbing select-none' : 'cursor-grab'"
+            class="map-table-sec-scroller"
+        >
+            <button
+                type="button"
+                draggable="false"
+                @click="onTableSecBtnClick('')"
+                :class="!tableActiveSection ? 'is-active' : ''"
+                class="map-table-sec-btn"
+            >
+                <span>Все</span>
+                <span class="font-mono text-[11px] opacity-75" x-text="catalogMapFilteredCount"></span>
+            </button>
+            <template x-for="sec in filteredCatalogMapSections" :key="'tbl-flt-' + sec.name">
+                <button
+                    type="button"
+                    draggable="false"
+                    @click="onTableSecBtnClick(sec.name)"
+                    :class="['sec-accent-' + mapSectionColorIdx(sec.name), tableActiveSection === sec.name ? 'is-active' : ''].join(' ')"
+                    class="map-table-sec-btn"
+                >
+                    <span class="w-2 h-2 rounded-full shrink-0" style="background: var(--sec-accent)"></span>
+                    <span x-text="sec.name"></span>
+                    <span class="font-mono text-[11px] opacity-75" x-text="sec.count"></span>
+                </button>
+            </template>
+        </div>
+        <button
+            type="button"
+            x-show="tableSecOverflow"
+            @click="scrollTableSecBar(1)"
+            :disabled="!tableSecCanRight"
+            class="btn p-1 rounded-lg shrink-0"
+            title="Прокрутить разделы вправо"
+            aria-label="Прокрутить разделы вправо"
+        >
+            <svg class="ico ico-sm"><use href="#i-chev-right"/></svg>
+        </button>
+    </div>
+
+    <div x-ref="mapTableWrap" class="flex-1 min-h-0 overflow-auto thin-scroll relative">
+        <table class="map-table">
+            <thead>
+                <tr>
+                    <th class="w-[20%]"><button type="button" @click="setTableSort('section')">Раздел <span x-show="mapTableSort === 'section'" x-text="mapTableDir === 'asc' ? '↑' : '↓'"></span></button></th>
+                    <th class="w-[31%]"><button type="button" @click="setTableSort('description')">Тип / описание <span x-show="mapTableSort === 'description'" x-text="mapTableDir === 'asc' ? '↑' : '↓'"></span></button></th>
+                    <th class="w-[31%]">Серии (клик = PDF)</th>
+                    <th class="w-[6%] text-right"><button type="button" @click="setTableSort('count')" class="ml-auto">Сер. <span x-show="mapTableSort === 'count'" x-text="mapTableDir === 'asc' ? '↑' : '↓'"></span></button></th>
+                    <th class="w-[6%] text-right"><button type="button" @click="setTableSort('pages')" class="ml-auto">Стр. <span x-show="mapTableSort === 'pages'" x-text="mapTableDir === 'asc' ? '↑' : '↓'"></span></button></th>
+                    <th class="w-[6%] text-right"><button type="button" @click="setTableSort('size')" class="ml-auto">Вес <span x-show="mapTableSort === 'size'" x-text="mapTableDir === 'asc' ? '↑' : '↓'"></span></button></th>
+                </tr>
+            </thead>
+            <tbody>
+                <template x-for="(row, rIdx) in tableRows" :key="'trow-' + row.key">
+                    <tr class="map-table-row" :class="[rIdx % 2 === 1 ? 'is-alt' : '', 'sec-accent-' + row.colorIdx].join(' ')">
+                        <td class="font-semibold text-main">
+                            <div class="flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background: var(--sec-accent)"></span>
+                                <span x-text="row.section"></span>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="flex flex-wrap items-center gap-1.5 leading-snug">
+                                <span :class="row.hasDescription ? 'font-medium text-main' : 'italic text-muted'" x-text="splitMapDesc(row.description).main"></span>
+                                <span x-show="splitMapDesc(row.description).note" class="map-desc-note" x-text="splitMapDesc(row.description).note"></span>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="flex flex-wrap gap-1.5">
+                                <template x-for="cat in row.items" :key="'tbl-cat-' + cat.id">
+                                    <div class="map-chip" :class="isCatalogInCart(cat.id) ? 'in-cart' : ''">
+                                        <button type="button" @click="openCatalogPreview(cat)" class="px-2.5 py-1 text-[13px] font-mono font-semibold text-main hover-text-pdf flex items-center gap-1.5 cursor-pointer" :title="cat.display_title + ' • ' + formatPagesFull(cat.page_count) + ' • ' + cat.size_human">
+                                            <span x-show="cat.change_type === 'updated'" class="map-upd-dot"></span>
+                                            <span x-text="cat.series"></span>
+                                        </button>
+                                        <button type="button" @click.stop="toggleCatalogInCart(cat)" :title="isCatalogInCart(cat.id) ? 'Убрать из корзины PDF' : 'Добавить в корзину PDF'" class="map-chip-sep px-2 py-1 text-muted hover-text-pdf cursor-pointer">
+                                            <svg x-show="isCatalogInCart(cat.id)" class="ico"><use href="#i-check"/></svg>
+                                            <svg x-show="!isCatalogInCart(cat.id)" class="ico"><use href="#i-plus"/></svg>
+                                        </button>
+                                    </div>
+                                </template>
+                            </div>
+                        </td>
+                        <td class="text-right font-mono text-muted" x-text="row.count"></td>
+                        <td class="text-right font-mono text-main" x-text="row.pages"></td>
+                        <td class="text-right font-mono text-muted whitespace-nowrap" x-text="formatBytes(row.sizeBytes)"></td>
+                    </tr>
+                </template>
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="3" class="font-mono text-xs" x-text="'Итого: ' + (tableActiveSection ? (tableActiveSection + ' • ') : (tableFooterStats.sections + ' разд. • ')) + formatGroupsFull(tableFooterStats.groups)"></td>
+                    <td class="text-right font-mono" x-text="tableFooterStats.count"></td>
+                    <td class="text-right font-mono" x-text="tableFooterStats.pages"></td>
+                    <td class="text-right font-mono whitespace-nowrap" x-text="tableFooterStats.sizeHuman"></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+</div>
