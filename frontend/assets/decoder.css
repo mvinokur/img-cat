@@ -1,0 +1,730 @@
+/* ============================================================================
+ * frontend/assets/decoder.css — Стили вкладки «Декодер» (v0.0.2).
+ * Адаптировано под светлую и нейтральную тёмную темы из app.css (0 !important).
+ * ============================================================================ */
+
+:root,
+html[data-theme="light"] {
+    --dec-accent: #6d28d9;
+    --dec-bg: #f5f3ff;
+    --dec-border: #c4b5fd;
+    --dec-ink: #5b21b6;
+    --dec-btn: #6d28d9;
+    --dec-btn-hover: #5b21b6;
+
+    --dec-title-base: #000000;
+    --dec-title-gleam: #ffffff;
+    --dec-title-shadow: rgba(0, 0, 0, 0.14);
+    --dec-ver-bg: #09090b;
+    --dec-ver-ink: #ffffff;
+    --dec-ver-shadow: rgba(9, 9, 11, 0.22);
+
+    --dec-c0-bg: #eff6ff; --dec-c0-bd: #93c5fd; --dec-c0-ink: #1e40af;
+    --dec-c1-bg: #ecfdf5; --dec-c1-bd: #6ee7b7; --dec-c1-ink: #065f46;
+    --dec-c2-bg: #f5f3ff; --dec-c2-bd: #c4b5fd; --dec-c2-ink: #5b21b6;
+    --dec-c3-bg: #ecfeff; --dec-c3-bd: #67e8f9; --dec-c3-ink: #155e75;
+    --dec-line: #cbd5e1;
+}
+
+html[data-theme="dark"] {
+    --dec-accent: #a78bfa;
+    --dec-bg: #272235;
+    --dec-border: #4e4466;
+    --dec-ink: #d4c9f0;
+    --dec-btn: #5f4f85;
+    --dec-btn-hover: #6e5c99;
+
+    --dec-title-base: #ffffff;
+    --dec-title-gleam: #000000;
+    --dec-title-shadow: rgba(0, 0, 0, 0.58);
+    --dec-ver-bg: #ffffff;
+    --dec-ver-ink: #09090b;
+    --dec-ver-shadow: rgba(0, 0, 0, 0.48);
+
+    --dec-c0-bg: #1e2833; --dec-c0-bd: #3d5670; --dec-c0-ink: #a8c7e8;
+    --dec-c1-bg: #1d2c26; --dec-c1-bd: #365949; --dec-c1-ink: #96d1b7;
+    --dec-c2-bg: #272233; --dec-c2-bd: #4f4469; --dec-c2-ink: #c9bce8;
+    --dec-c3-bg: #1d2b2e; --dec-c3-bd: #35545c; --dec-c3-ink: #99cad4;
+    --dec-line: #48484f;
+}
+
+/* Акцент вкладки и логотипа в header.html */
+.tab-btn.is-active-decoder {
+    background: var(--dec-bg);
+    border-color: var(--dec-border);
+    color: var(--dec-ink);
+}
+.brand-mark-decoder {
+    background: var(--dec-bg);
+    border: 1px solid var(--dec-border);
+    color: var(--dec-ink);
+}
+
+/* Основная сцена вкладки «Декодер» */
+.dec-page {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: calc(100vh - 82px);
+    overflow-x: clip;
+    display: flex;
+    flex-direction: column;
+}
+
+/* ---------- Фоновый поток (кастомные эмодзи + фразы из /mnt/.../ambient.json) ---------- */
+.dec-emoji-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+    mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.92) 20%, rgba(0, 0, 0, 0.92) 78%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.92) 20%, rgba(0, 0, 0, 0.92) 78%, transparent 100%);
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.45s ease, visibility 0.45s ease;
+}
+.dec-emoji-layer.is-hidden {
+    opacity: 0;
+    visibility: hidden;
+}
+.dec-emoji-item {
+    position: absolute;
+    bottom: -160px;
+    width: auto;
+    height: auto;
+    min-width: var(--emo-size, 64px);
+    min-height: var(--emo-size, 64px);
+    font-size: var(--emo-size, 64px);
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    opacity: var(--emo-op, 0.22);
+    will-change: transform;
+    animation: decFloatUp var(--emo-dur, 20s) linear var(--emo-delay, 0s) infinite;
+}
+.dec-emoji-inner {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.04em;
+    transform: scaleX(var(--emo-flip, 1));
+    white-space: nowrap;
+}
+.dec-emoji-item img {
+    width: var(--emo-size, 64px);
+    height: var(--emo-size, 64px);
+    object-fit: contain;
+    display: block;
+    flex-shrink: 0;
+}
+.dec-emoji-item.is-phrase {
+    min-width: 0;
+    min-height: 0;
+    max-width: min(320px, 46vw);
+    font-family: 'Press Start 2P', 'JetBrains Mono', ui-monospace, monospace;
+    font-size: var(--emo-font, 12px);
+    font-weight: 400;
+    line-height: 1.62;
+    letter-spacing: 0.02em;
+    color: var(--ink-2);
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: break-word;
+    word-break: normal;
+    text-wrap: balance;
+    padding: 4px 8px;
+}
+.dec-emoji-item.is-phrase .dec-emoji-inner {
+    display: block;
+    white-space: normal;
+    transform: none;
+}
+
+@keyframes decFloatUp {
+    0% {
+        transform: translate3d(0, 6vh, 0) rotate(var(--emo-rot0, -8deg));
+    }
+    100% {
+        transform: translate3d(var(--emo-drift, 0px), -126vh, 0) rotate(var(--emo-rot1, 10deg));
+    }
+}
+
+/* ---------- Центровка сцены ввода / плавный переезд наверх ---------- */
+.dec-stage {
+    position: relative;
+    z-index: 10;
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 20px 16px 56px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    transition: padding-top 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dec-stage.is-locked {
+    justify-content: flex-start;
+    padding-top: 26px;
+}
+
+/* Пиксельный заголовок Press Start 2P (увеличенный, в духе Terraria) + прямоугольник V0.0.1 */
+.dec-hero-wrap {
+    margin-bottom: 42px;
+    text-align: center;
+    opacity: 1;
+    max-height: 260px;
+    transform: translateY(0) scale(1);
+    overflow: visible;
+    transition: opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+                transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+                max-height 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+                margin-bottom 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dec-hero-wrap.is-hidden {
+    opacity: 0;
+    transform: translateY(-22px) scale(0.94);
+    max-height: 0;
+    margin-bottom: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+.dec-hero-title-box {
+    position: relative;
+    display: inline-block;
+    padding: 10px 14px 24px;
+    transform-origin: center center;
+    animation: decTerrariaFloat 4.6s ease-in-out infinite;
+    will-change: transform;
+}
+.dec-pixel-title {
+    font-family: 'Press Start 2P', 'JetBrains Mono', ui-monospace, monospace;
+    font-size: clamp(28px, 6vw, 68px);
+    line-height: 1.28;
+    letter-spacing: 0.02em;
+    margin: 0;
+    color: var(--dec-title-base);
+    background-image: linear-gradient(
+        112deg,
+        var(--dec-title-base) 0%,
+        var(--dec-title-base) 43%,
+        var(--dec-title-gleam) 48%,
+        var(--dec-title-gleam) 52%,
+        var(--dec-title-base) 57%,
+        var(--dec-title-base) 100%
+    );
+    background-size: 280% 100%;
+    background-position: 120% 0;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(4px 4px 0 var(--dec-title-shadow));
+    animation: decTitleGleam 5.4s ease-in-out infinite;
+}
+.dec-version-badge {
+    position: absolute;
+    right: 6px;
+    bottom: -2px;
+    font-family: 'Press Start 2P', 'JetBrains Mono', ui-monospace, monospace;
+    font-size: clamp(9px, 1.05vw, 13px);
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    padding: 6px 10px;
+    border-radius: 0;
+    background: var(--dec-ver-bg);
+    color: var(--dec-ver-ink);
+    box-shadow: 3px 3px 0 var(--dec-ver-shadow);
+    user-select: none;
+}
+
+@keyframes decTerrariaFloat {
+    0%, 100% {
+        transform: rotate(-1.7deg) scale(1);
+    }
+    50% {
+        transform: rotate(1.7deg) scale(1.045);
+    }
+}
+
+@keyframes decTitleGleam {
+    0%, 66% {
+        background-position: 130% 0;
+    }
+    88%, 100% {
+        background-position: -30% 0;
+    }
+}
+
+/* ---------- Случайная строка (tagline) под полем ввода до начала печати ---------- */
+.dec-tagline {
+    margin-top: 6px;
+    max-width: min(760px, 92vw);
+    font-family: 'Press Start 2P', 'JetBrains Mono', ui-monospace, monospace;
+    font-size: clamp(9.5px, 1.05vw, 12.5px);
+    line-height: 1.75;
+    letter-spacing: 0.02em;
+    color: var(--ink-3);
+    text-align: center;
+    text-wrap: balance;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+/* ---------- Система ввода с динамическими кубиками ---------- */
+.dec-input-shell {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+}
+
+.dec-bar-row {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dec-cubes-surface {
+    position: relative;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 68px;
+    min-width: min(100%, 220px);
+    max-width: 100%;
+    padding: 12px 16px;
+    border-radius: 18px;
+    background: var(--surface);
+    border: 2px solid var(--border-strong);
+    box-shadow: var(--shadow-modal);
+    cursor: text;
+    transition: border-color 0.22s ease, box-shadow 0.22s ease, background-color 0.22s ease, transform 0.22s ease;
+}
+.dec-cubes-surface:hover {
+    border-color: var(--dec-accent);
+}
+.dec-cubes-surface.is-focused {
+    border-color: var(--dec-accent);
+    box-shadow: 0 0 0 4px var(--dec-bg), var(--shadow-modal);
+}
+.dec-cubes-surface.is-typing {
+    border-color: var(--dec-accent);
+}
+.dec-cubes-surface.is-complete {
+    border-color: var(--green-ink);
+    background: var(--green-bg);
+    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.14), var(--shadow-modal);
+}
+.dec-cubes-surface.is-invalid {
+    border-color: var(--danger-ink);
+    background: var(--danger-bg);
+    box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.14), var(--shadow-modal);
+}
+.dec-cubes-surface.is-shake {
+    animation: decShake 0.36s ease;
+}
+
+@keyframes decShake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-7px); }
+    45% { transform: translateX(7px); }
+    70% { transform: translateX(-4px); }
+    88% { transform: translateX(3px); }
+}
+
+/* Невидимый реальный <input> поверх кубиков (paste, selection, mobile keyboard) */
+.dec-real-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: text;
+    border: 0;
+    outline: none;
+    padding: 0;
+    margin: 0;
+    font-size: 16px; /* защита от автозума iOS */
+}
+
+.dec-cube {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    min-height: 44px;
+    padding: 4px 11px;
+    border-radius: 11px;
+    border: 2px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--ink);
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: clamp(17px, 2.2vw, 24px);
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+    white-space: pre;
+    transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease, transform 0.18s ease;
+    animation: decCubePop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dec-cube.is-empty {
+    min-width: 52px;
+    border-style: dashed;
+    background: var(--surface);
+}
+.dec-cube.is-ghost {
+    border-style: dashed;
+    border-color: var(--border);
+    background: transparent;
+    color: var(--ink-3);
+    opacity: 0.42;
+    min-width: 30px;
+    font-size: clamp(15px, 1.9vw, 20px);
+    animation: decFadeIn 0.35s ease;
+}
+.dec-cubes-surface.is-complete .dec-cube {
+    border-color: var(--green-border);
+    background: var(--surface);
+    color: var(--green-ink);
+}
+.dec-cubes-surface.is-invalid .dec-cube {
+    border-color: var(--danger-border);
+    background: var(--surface);
+    color: var(--danger-ink);
+}
+.dec-cube.dec-tok-c0 { background: var(--dec-c0-bg); border-color: var(--dec-c0-bd); color: var(--dec-c0-ink); }
+.dec-cube.dec-tok-c1 { background: var(--dec-c1-bg); border-color: var(--dec-c1-bd); color: var(--dec-c1-ink); }
+.dec-cube.dec-tok-c2 { background: var(--dec-c2-bg); border-color: var(--dec-c2-bd); color: var(--dec-c2-ink); }
+.dec-cube.dec-tok-c3 { background: var(--dec-c3-bg); border-color: var(--dec-c3-bd); color: var(--dec-c3-ink); }
+.dec-cube.dec-tok-lit { background: var(--surface-2); border-color: var(--border-strong); border-style: dashed; color: var(--ink-2); }
+.dec-cube.is-skipped-cube,
+.dec-cubes-surface.is-complete .dec-cube.is-skipped-cube {
+    min-width: 48px;
+    border-style: dashed;
+    border-color: var(--border-strong);
+    background: transparent;
+    color: var(--ink-3);
+    opacity: 0.55;
+}
+.dec-cubes-surface.is-complete .dec-cube.is-skipped-cube {
+    border-color: var(--green-border);
+}
+
+.dec-cube-sep {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--ink-3);
+    padding: 0 1px;
+    user-select: none;
+    animation: decFadeIn 0.18s ease;
+}
+.dec-cube-sep.is-ghost {
+    opacity: 0.35;
+}
+
+@keyframes decCubePop {
+    from { opacity: 0; transform: scale(0.92) translateY(3px); }
+    to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.dec-caret {
+    display: inline-block;
+    width: 2.5px;
+    height: 1.15em;
+    border-radius: 2px;
+    background: var(--dec-accent);
+    vertical-align: middle;
+    margin: 0 1px;
+    animation: decBlink 1s steps(2, start) infinite;
+}
+.dec-cubes-surface.is-complete .dec-caret { background: var(--green-ink); }
+.dec-cubes-surface.is-invalid .dec-caret { background: var(--danger-ink); }
+
+@keyframes decBlink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0; }
+}
+
+/* ---------- Линии от введённых сегментов к их расшифровкам ---------- */
+.dec-live-tree {
+    width: 100%;
+    max-width: 1120px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 10px;
+    padding-top: 2px;
+    transition: opacity 0.24s ease, transform 0.24s ease;
+}
+.dec-sig-node {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 120px;
+    max-width: 220px;
+    animation: decSoftRise 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dec-sig-stem {
+    width: 2px;
+    height: 18px;
+    background: var(--dec-line);
+    position: relative;
+}
+.dec-sig-stem::before {
+    content: "";
+    position: absolute;
+    top: -3px;
+    left: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: var(--dec-accent);
+}
+.dec-sig-node.is-partial .dec-sig-stem::before {
+    background: var(--amber-ink);
+}
+.dec-sig-card {
+    width: 100%;
+    border-radius: 11px;
+    padding: 7px 11px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
+    text-align: center;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+.dec-sig-node.is-ok .dec-sig-card {
+    border-color: var(--dec-border);
+}
+.dec-sig-node.is-partial .dec-sig-card {
+    border-style: dashed;
+    border-color: var(--amber-border);
+}
+
+/* ---------- Подсказки «что потенциально может быть дальше» ---------- */
+.dec-hints-panel {
+    width: 100%;
+    max-width: 980px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 12px 14px;
+    box-shadow: var(--shadow-sm);
+    transition: opacity 0.24s ease, transform 0.24s ease, border-color 0.2s ease;
+}
+.dec-hint-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 9px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--ink);
+    font-size: 12px;
+    cursor: pointer;
+    max-width: 100%;
+    transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+    animation: decSoftRise 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dec-hint-chip:hover {
+    border-color: var(--dec-accent);
+    background: var(--dec-bg);
+    transform: translateY(-1px);
+}
+.dec-sep-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--dec-bg);
+    border: 1px solid var(--dec-border);
+    color: var(--dec-ink);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.16s ease, transform 0.14s ease, border-color 0.16s ease;
+}
+.dec-sep-chip:hover {
+    border-color: var(--dec-accent);
+    transform: translateY(-1px);
+}
+
+/* ---------- Итоговая карточка расшифровки + «Что можно поменять» ---------- */
+.dec-result-area {
+    position: relative;
+    z-index: 10;
+    width: 100%;
+    max-width: 1220px;
+    margin-top: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    animation: decSlideUp 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Плавные общие переходы Alpine x-transition */
+.dec-anim-enter {
+    transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dec-anim-leave {
+    transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.dec-anim-from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+}
+.dec-anim-to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+@keyframes decFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes decSoftRise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@keyframes decSlideUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.dec-slot-row {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+.dec-slot-row.is-skipped {
+    background: var(--surface-2);
+    border-style: dashed;
+}
+
+.dec-alt-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 9px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--ink-2);
+    font-size: 12px;
+    cursor: pointer;
+    text-align: left;
+    max-width: 100%;
+    transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+.dec-alt-chip:hover {
+    border-color: var(--dec-accent);
+    background: var(--dec-bg);
+    color: var(--ink);
+    transform: translateY(-1px);
+}
+.dec-alt-chip.is-current {
+    background: var(--green-bg);
+    border-color: var(--green-border);
+    color: var(--green-ink);
+    font-weight: 600;
+}
+
+.dec-fix-banner {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 13px;
+    border-radius: 12px;
+    background: var(--amber-bg);
+    border: 1px solid var(--amber-border);
+    color: var(--amber-ink);
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: transform 0.15s ease, border-color 0.18s ease, filter 0.18s ease;
+    animation: decSoftRise 0.22s ease;
+}
+.dec-fix-banner:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.04);
+}
+
+.dec-partial-rest-btn {
+    cursor: pointer;
+    border: 1px dashed var(--danger-border);
+    transition: transform 0.14s ease, filter 0.14s ease;
+}
+.dec-partial-rest-btn:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.06);
+}
+
+.btn-primary-decoder {
+    background: var(--dec-btn);
+    border: 1px solid var(--dec-btn);
+    color: #f4f4f5;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+}
+.btn-primary-decoder:hover:not(:disabled) {
+    background: var(--dec-btn-hover);
+    border-color: var(--dec-btn-hover);
+}
+.btn-primary-decoder:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.dec-slot-val {
+    display: inline-flex;
+    align-items: center;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1.25;
+    padding: 4px 10px;
+    border-radius: 9px;
+    border: 1.5px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--ink);
+    word-break: break-all;
+}
+.dec-slot-val.dec-tok-c0 { background: var(--dec-c0-bg); border-color: var(--dec-c0-bd); color: var(--dec-c0-ink); }
+.dec-slot-val.dec-tok-c1 { background: var(--dec-c1-bg); border-color: var(--dec-c1-bd); color: var(--dec-c1-ink); }
+.dec-slot-val.dec-tok-c2 { background: var(--dec-c2-bg); border-color: var(--dec-c2-bd); color: var(--dec-c2-ink); }
+.dec-slot-val.dec-tok-c3 { background: var(--dec-c3-bg); border-color: var(--dec-c3-bd); color: var(--dec-c3-ink); }
+.dec-slot-val.dec-tok-lit { background: var(--surface-2); border-color: var(--border-strong); border-style: dashed; color: var(--ink-2); }
+
+@media (prefers-reduced-motion: reduce) {
+    .dec-emoji-item { animation: none; display: none; }
+    .dec-hero-title-box { animation: none; }
+    .dec-pixel-title { animation: none; -webkit-text-fill-color: var(--dec-title-base); background: none; }
+    .dec-caret { animation: none; opacity: 1; }
+    .dec-cubes-surface.is-shake { animation: none; }
+    .dec-cube, .dec-cube-sep, .dec-sig-node, .dec-hint-chip, .dec-result-area, .dec-fix-banner { animation: none; }
+}

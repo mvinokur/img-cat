@@ -10,7 +10,8 @@
             try {
                 var urlTab = new URLSearchParams(window.location.search).get('tab');
                 var savedTab = localStorage.getItem('active_tab');
-                var tab = (urlTab === 'catalog' || urlTab === 'photos') ? urlTab : (savedTab === 'catalog' ? 'catalog' : 'photos');
+                var allowed = ['photos', 'catalog', 'decoder'];
+                var tab = allowed.indexOf(urlTab) !== -1 ? urlTab : (allowed.indexOf(savedTab) !== -1 ? savedTab : 'photos');
                 document.documentElement.dataset.tab = tab;
 
                 var raw = localStorage.getItem('ui_theme') || 'light';
@@ -21,7 +22,7 @@
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -37,10 +38,12 @@
     </script>
     <link rel="stylesheet" href="/assets/app.css">
     <link rel="stylesheet" href="/assets/map.css">
+    <link rel="stylesheet" href="/assets/decoder.css">
     <script defer src="/assets/js/core.js"></script>
     <script defer src="/assets/js/photos.js"></script>
     <script defer src="/assets/js/catalogs.js"></script>
     <script defer src="/assets/js/catalog-map.js"></script>
+    <script defer src="/assets/js/decoder.js"></script>
     <script defer src="/assets/js/app.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
@@ -56,6 +59,7 @@
             <!-- @include partials/top-panel.html -->
             <!-- @include partials/tab-photos.html -->
             <!-- @include partials/tab-catalog.html -->
+            <!-- @include partials/tab-decoder.html -->
         </div>
     </template>
 

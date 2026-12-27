@@ -9,7 +9,8 @@ window.catalogApp = function () {
         window.createCoreSlice(),
         window.createPhotosSlice(),
         window.createCatalogsSlice(),
-        window.createCatalogMapSlice()
+        window.createCatalogMapSlice(),
+        window.createDecoderSlice()
     ];
     for (const slice of slices) {
         Object.defineProperties(app, Object.getOwnPropertyDescriptors(slice));

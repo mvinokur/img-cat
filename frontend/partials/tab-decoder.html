@@ -1,0 +1,675 @@
+<div data-block="tab-decoder" x-show="activeTab === 'decoder'" x-cloak class="dec-page">
+    <!-- Фоновый поток (кастомные эмодзи + фразы из /mnt/.../decoder-emoji/) -->
+    <div x-show="decoderEmojis.length > 0" class="dec-emoji-layer" :class="decoderHasInput ? 'is-hidden' : ''" aria-hidden="true">
+        <template x-for="emo in decoderEmojis" :key="emo.id">
+            <div class="dec-emoji-item" :class="emo.kind === 'phrase' ? 'is-phrase' : ''" :style="emo.style">
+                <div class="dec-emoji-inner">
+                    <template x-if="emo.kind === 'img'">
+                        <img :src="emo.src" alt="" loading="lazy" decoding="async">
+                    </template>
+                    <template x-if="emo.kind === 'char'">
+                        <span x-text="emo.char"></span>
+                    </template>
+                    <template x-if="emo.kind === 'phrase'">
+                        <span x-text="emo.text"></span>
+                    </template>
+                    <template x-if="emo.kind === 'seq'">
+                        <span class="inline-flex flex-nowrap items-center gap-0.5">
+                            <template x-for="(p, pIdx) in (emo.parts || [])" :key="emo.id + '-p-' + pIdx">
+                                <span class="inline-flex items-center shrink-0">
+                                    <template x-if="p.kind === 'img'">
+                                        <img :src="p.src" alt="" loading="lazy" decoding="async">
+                                    </template>
+                                    <template x-if="p.kind !== 'img'">
+                                        <span x-text="p.text"></span>
+                                    </template>
+                                </span>
+                            </template>
+                        </span>
+                    </template>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- Основная сцена: изначально по центру, после Enter/завершения плавно уезжает наверх -->
+    <main class="dec-stage" :class="decoderLocked ? 'is-locked' : ''">
+        <!-- Увеличенный пиксельный заголовок в стиле Terraria + прямоугольник V0.0.1 -->
+        <div class="dec-hero-wrap" :class="decoderHasInput ? 'is-hidden' : ''">
+            <div class="dec-hero-title-box">
+                <h1 class="dec-pixel-title">Декодер Beta</h1>
+                <span class="dec-version-badge">V0.0.1</span>
+            </div>
+        </div>
+
+        <!-- Строка с динамическими кубиками -->
+        <div class="dec-input-shell">
+            <div class="dec-bar-row">
+                <!-- Режим живого ввода (скрытый input + динамические кубики с реальной кареткой) -->
+                <div
+                    x-show="!decoderLocked"
+                    @click="focusDecoderInput()"
+                    class="dec-cubes-surface"
+                    :class="[decoderInputFocused ? 'is-focused' : '', decoderBarStateClass].join(' ')"
+                >
+                    <input
+                        x-ref="decoderInputEl"
+                        type="text"
+                        x-model="decoderRaw"
+                        @focus="decoderInputFocused = true; syncDecoderCaret()"
+                        @blur="decoderInputFocused = false"
+                        @input="onDecoderInput($event)"
+                        @keyup="syncDecoderCaret()"
+                        @click="syncDecoderCaret()"
+                        @select="syncDecoderCaret()"
+                        @keydown.enter.prevent="submitDecoder()"
+                        autocomplete="off"
+                        autocapitalize="characters"
+                        spellcheck="false"
+                        aria-label="Поле ввода артикула для декодирования"
+                        class="dec-real-input"
+                    >
+
+                    <!-- Пустой стартовый вид: активный кубик с курсором + призрачная случайная подсказка -->
+                    <template x-if="isCaretInsideFirstEmpty()">
+                        <div class="inline-flex flex-wrap items-center justify-center gap-1.5 pointer-events-none">
+                            <span class="dec-cube is-empty">
+                                <span class="dec-caret"></span>
+                                <span class="opacity-40" style="font-size:0.78em" x-text="decoderGhostHintCubes[0] ? decoderGhostHintCubes[0].display : 'SV'"></span>
+                            </span>
+                            <template x-for="(gh, gIdx) in decoderGhostHintCubes.slice(1)" :key="'gh-' + gIdx">
+                                <span class="inline-flex items-center gap-1.5">
+                                    <span x-show="gh.kind === 'sep'" class="dec-cube-sep is-ghost" x-text="gh.display"></span>
+                                    <span x-show="gh.kind === 'cube'" class="dec-cube is-ghost" x-text="gh.display"></span>
+                                </span>
+                            </template>
+                        </div>
+                    </template>
+
+                    <!-- Заполненный ввод: каждый сегмент оборачивается своим кубиком -->
+                    <template x-if="!isCaretInsideFirstEmpty()">
+                        <div class="inline-flex flex-wrap items-center justify-center gap-1.5 pointer-events-none">
+                            <template x-for="(tok, tIdx) in decoderInputCubes" :key="'cb-' + tIdx">
+                                <span class="inline-flex items-center gap-1.5">
+                                    <span x-show="tok.kind === 'sep'" class="dec-cube-sep" x-text="tok.display"></span>
+                                    <span x-show="tok.kind === 'cube'" class="dec-cube" :class="tok.text === '' ? 'is-empty' : ''">
+                                        <span x-text="cubeTextBeforeCaret(tok)"></span><span x-show="cubeHasCaret(tok, tIdx)" class="dec-caret"></span><span x-text="cubeTextAfterCaret(tok)"></span>
+                                    </span>
+                                </span>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Зафиксированный вид (после Enter или авто-завершения): разобранные слот-кубики -->
+                <div
+                    x-show="decoderLocked"
+                    x-cloak
+                    @click="editDecoderManually()"
+                    class="dec-cubes-surface"
+                    :class="decoderBarStateClass"
+                    title="Нажмите, чтобы отредактировать вручную"
+                >
+                    <template x-if="decoderResult && decoderResult.match">
+                        <div class="inline-flex flex-wrap items-center justify-center gap-1.5">
+                            <template x-for="(t, idx) in decoderResult.match.tokens" :key="'lk-tok-' + idx">
+                                <span class="inline-flex items-center gap-1.5">
+                                    <span x-show="t.grammar_sep" class="dec-cube-sep" x-text="t.grammar_sep === 'x' ? '×' : t.grammar_sep"></span>
+                                    <span
+                                        class="dec-cube"
+                                        :class="t.skipped ? 'is-skipped-cube' : (t.kind === 'literal' ? 'dec-tok-lit' : decoderTokenColorClass(idx))"
+                                        :title="t.slot_name + ': ' + (t.desc || 'пусто')"
+                                        :aria-label="t.skipped ? (t.slot_name + ': пусто') : null"
+                                        x-text="t.skipped ? '' : t.value"
+                                    ></span>
+                                </span>
+                            </template>
+                        </div>
+                    </template>
+                    <template x-if="!(decoderResult && decoderResult.match)">
+                        <div class="inline-flex flex-wrap items-center justify-center gap-1.5">
+                            <template x-for="(tok, tIdx) in decoderInputCubes" :key="'lk-raw-' + tIdx">
+                                <span class="inline-flex items-center gap-1.5">
+                                    <span x-show="tok.kind === 'sep'" class="dec-cube-sep" x-text="tok.display"></span>
+                                    <span x-show="tok.kind === 'cube' && tok.text" class="dec-cube" x-text="tok.display"></span>
+                                </span>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Кнопки действий рядом со строкой кубиков -->
+                <div x-show="decoderHasInput" x-cloak x-transition:enter="dec-anim-enter" x-transition:enter-start="dec-anim-from" x-transition:enter-end="dec-anim-to" x-transition:leave="dec-anim-leave" x-transition:leave-start="dec-anim-to" x-transition:leave-end="dec-anim-from" class="inline-flex items-center gap-1.5 shrink-0">
+                    <button
+                        type="button"
+                        @click="copyDecoderSku()"
+                        :class="copiedSku === decoderCopyValue ? 'pill-emerald' : 'btn'"
+                        class="h-11 px-3 rounded-xl text-xs font-semibold"
+                        title="Скопировать текущий артикул"
+                    >
+                        <svg x-show="copiedSku !== decoderCopyValue" class="ico ico-sm"><use href="#i-copy"/></svg>
+                        <svg x-show="copiedSku === decoderCopyValue" x-cloak class="ico ico-sm"><use href="#i-check"/></svg>
+                        <span class="hidden sm:inline" x-text="copiedSku === decoderCopyValue ? 'Скопировано' : 'Копировать'"></span>
+                    </button>
+
+                    <button
+                        type="button"
+                        x-show="!decoderLocked && decoderRaw.trim()"
+                        @click="submitDecoder()"
+                        :class="decoderSuggest.can_finalize ? 'btn-primary-green' : 'btn-primary-decoder'"
+                        class="h-11 px-3.5 rounded-xl text-xs font-semibold"
+                        title="Разобрать артикул (Enter)"
+                    >
+                        <span x-text="decoderSuggest.can_finalize ? 'Разобрать ↵' : 'Enter ↵'"></span>
+                    </button>
+
+                    <button
+                        type="button"
+                        x-show="decoderLocked"
+                        @click="editDecoderManually()"
+                        class="btn h-11 px-3 rounded-xl text-xs font-semibold"
+                        title="Вернуться к ручному вводу"
+                    >
+                        <svg class="ico ico-sm"><use href="#i-edit"/></svg>
+                        <span class="hidden sm:inline">Изменить</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        @click="resetDecoder()"
+                        class="btn h-11 w-11 rounded-xl"
+                        title="Очистить (Esc)"
+                        aria-label="Очистить"
+                    >
+                        <svg class="ico"><use href="#i-close"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Случайная фраза (tagline) под полем ввода из /mnt/.../ambient.json -->
+            <p
+                x-show="!decoderHasInput && decoderAvailable && decoderCurrentTagline"
+                x-cloak
+                x-transition:enter="dec-anim-enter"
+                x-transition:enter-start="dec-anim-from"
+                x-transition:enter-end="dec-anim-to"
+                x-transition:leave="dec-anim-leave"
+                x-transition:leave-start="dec-anim-to"
+                x-transition:leave-end="dec-anim-from"
+                class="dec-tagline"
+                x-text="decoderCurrentTagline"
+            ></p>
+
+            <!-- Предупреждение, если на сервере нет catalog_compiled.json -->
+            <div x-show="!decoderAvailable" x-cloak class="pill-amber rounded-2xl px-4 py-3 text-xs sm:text-sm max-w-xl text-center">
+                База декодера пока не найдена на сервере (<code class="font-mono">decoder-releases/</code>). Загрузите релиз с <code class="font-mono">catalog_compiled.json</code> и обновите страницу.
+            </div>
+
+            <!-- Короткая статусная строка во время ввода + быстрый фикс разделителя -->
+            <div
+                x-show="!decoderLocked && decoderRaw.trim() && decoderAvailable"
+                x-cloak
+                x-transition:enter="dec-anim-enter"
+                x-transition:enter-start="dec-anim-from"
+                x-transition:enter-end="dec-anim-to"
+                x-transition:leave="dec-anim-leave"
+                x-transition:leave-start="dec-anim-to"
+                x-transition:leave-end="dec-anim-from"
+                class="flex flex-col items-center gap-2"
+            >
+                <div class="flex flex-wrap items-center justify-center gap-2 text-xs">
+                    <span x-show="decoderStatus === 'invalid'" class="pill-rose px-3 py-1 rounded-full font-semibold">
+                        Нет совпадений — проверьте ввод
+                    </span>
+                    <span x-show="decoderStatus === 'complete_can_continue'" class="pill-emerald px-3 py-1 rounded-full font-semibold">
+                        Артикул уже корректный — нажмите Enter или допишите хвост
+                    </span>
+                    <span x-show="decoderStatus === 'complete_terminal'" class="pill-emerald px-3 py-1 rounded-full font-semibold">
+                        Готово! Открываем расшифровку...
+                    </span>
+                    <span x-show="decoderStatus === 'typing' && decoderSuggest.matched_series_count > 0" class="pill-violet px-3 py-1 rounded-full font-medium">
+                        <span x-text="'Подходит серий: ' + decoderSuggest.matched_series_count"></span>
+                        <span x-show="decoderSuggest.preview_series && decoderSuggest.preview_series.length" class="font-mono opacity-80" x-text="' (' + decoderSuggest.preview_series.join(', ') + (decoderSuggest.matched_series_count > decoderSuggest.preview_series.length ? '…' : '') + ')'"></span>
+                    </span>
+                    <span x-show="decoderSuggest.normalized && decoderSuggest.normalized !== decoderRaw.trim() && decoderStatus !== 'invalid'" class="text-muted font-mono text-[11px]" x-text="'норм.: ' + decoderSuggest.normalized"></span>
+                </div>
+
+                <!-- Мгновенная кнопка починки перепутанного разделителя ('-' <-> '×') прямо при вводе -->
+                <template x-if="decoderStatus === 'invalid' && decoderSuggest.sep_fix">
+                    <button
+                        type="button"
+                        @click="applySepFix(decoderSuggest.sep_fix)"
+                        class="dec-fix-banner"
+                        title="Подставить правильный разделитель"
+                    >
+                        <span x-text="'Нужен «' + (decoderSuggest.sep_fix.expected === 'x' ? '×' : decoderSuggest.sep_fix.expected) + '» вместо «' + (decoderSuggest.sep_fix.wrong === 'x' ? '×' : decoderSuggest.sep_fix.wrong) + '» — заменить на:'"></span>
+                        <strong class="font-mono" x-text="decoderSuggest.sep_fix.suggested_sku"></strong>
+                    </button>
+                </template>
+            </div>
+
+            <!-- Линии-подсказки от введённых сегментов к их значениям (до фиксации) -->
+            <div
+                x-show="!decoderLocked && decoderRaw.trim() && decoderLiveSegments.length > 0"
+                x-cloak
+                x-transition:enter="dec-anim-enter"
+                x-transition:enter-start="dec-anim-from"
+                x-transition:enter-end="dec-anim-to"
+                x-transition:leave="dec-anim-leave"
+                x-transition:leave-start="dec-anim-to"
+                x-transition:leave-end="dec-anim-from"
+                class="dec-live-tree"
+            >
+                <template x-for="(seg, sIdx) in decoderLiveSegments" :key="'seg-live-' + sIdx + '-' + seg.text">
+                    <div class="dec-sig-node" :class="seg.status === 'partial' ? 'is-partial' : 'is-ok'">
+                        <span class="dec-sig-stem"></span>
+                        <div class="dec-sig-card">
+                            <div class="font-mono text-xs font-bold text-main" x-text="seg.text"></div>
+                            <div class="text-[10px] uppercase tracking-wider text-muted mt-0.5 truncate" x-text="seg.slot_name || 'Сегмент'"></div>
+                            <div class="text-[11.5px] text-sub mt-0.5 leading-snug line-clamp-2" :title="seg.desc" x-text="seg.desc"></div>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <!-- Динамические подсказки «что потенциально может быть дальше» (+ явный разделитель '×'/'-') -->
+            <div
+                x-show="!decoderLocked && decoderRaw.trim() && (decoderNextHints.length > 0 || decoderSuggest.expected_sep) && decoderStatus !== 'invalid'"
+                x-cloak
+                x-transition:enter="dec-anim-enter"
+                x-transition:enter-start="dec-anim-from"
+                x-transition:enter-end="dec-anim-to"
+                x-transition:leave="dec-anim-leave"
+                x-transition:leave-start="dec-anim-to"
+                x-transition:leave-end="dec-anim-from"
+                class="dec-hints-panel space-y-2"
+            >
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-semibold text-main" x-text="decoderSuggest.active_slot_prompt ? ('Далее — ' + decoderSuggest.active_slot_prompt) : 'Возможные продолжения:'"></span>
+                        <template x-if="decoderSuggest.expected_sep">
+                            <button
+                                type="button"
+                                @click="insertDecoderSep(decoderSuggest.expected_sep)"
+                                class="dec-sep-chip font-mono"
+                                :title="'Вставить разделитель «' + (decoderSuggest.expected_sep === 'x' ? '×' : decoderSuggest.expected_sep) + '»'"
+                            >
+                                <span class="font-sans font-normal opacity-80">далее разделитель</span>
+                                <strong x-text="'«' + (decoderSuggest.expected_sep === 'x' ? '×' : decoderSuggest.expected_sep) + '»'"></strong>
+                            </button>
+                        </template>
+                    </div>
+                    <span class="text-[11px] text-muted">клик подставит значение</span>
+                </div>
+                <div x-show="decoderNextHints.length > 0" class="flex flex-wrap gap-1.5">
+                    <template x-for="(hint, hIdx) in decoderNextHints" :key="'nh-' + hIdx + '-' + hint.token">
+                        <button
+                            type="button"
+                            @click="insertDecoderHint(hint)"
+                            class="dec-hint-chip"
+                            :title="hint.slot_name + (hint.label ? ' — ' + hint.label : '')"
+                        >
+                            <span x-show="hint.sep_needed" class="font-mono text-muted opacity-75" x-text="hint.sep_needed === 'x' ? '×' : hint.sep_needed"></span>
+                            <span class="font-mono font-bold text-main" x-text="hint.token"></span>
+                            <span x-show="hint.label" class="text-muted truncate max-w-[210px]" x-text="hint.label"></span>
+                        </button>
+                    </template>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== ОБЛАСТЬ РЕЗУЛЬТАТА ПОСЛЕ ФИКСАЦИИ ==================== -->
+        <div x-show="decoderLocked" x-cloak class="dec-result-area">
+            <div x-show="decoderLoading" class="panel rounded-2xl p-6 space-y-3">
+                <div class="h-6 w-1/3 rounded skeleton"></div>
+                <div class="h-16 rounded-xl skeleton"></div>
+                <div class="h-16 rounded-xl skeleton"></div>
+            </div>
+
+            <div x-show="decoderError" class="pill-rose rounded-2xl p-4 text-sm" x-text="decoderError"></div>
+
+            <!-- Прямые совпадения в справочниках (запчасти / ремкомплекты / таймеры / катушки) -->
+            <template x-if="!decoderLoading && decoderResult && decoderResult.lookup_hits && decoderResult.lookup_hits.length > 0">
+                <div class="space-y-3">
+                    <template x-for="(lh, lhIdx) in decoderResult.lookup_hits" :key="'lh-' + lhIdx">
+                        <section class="panel rounded-2xl p-5 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                    <span class="pill-sky text-[11px] font-bold px-2.5 py-0.5 rounded-full">Справочник</span>
+                                    <h2 class="font-mono font-bold text-lg text-main" x-text="lh.main_sku"></h2>
+                                    <span class="text-sm text-sub" x-text="lh.title"></span>
+                                </div>
+                                <button
+                                    type="button"
+                                    x-show="lh.catalog_pdf_id"
+                                    @click="openDecoderPdf(lh.catalog_pdf_id)"
+                                    class="btn-primary-pdf px-3 py-1.5 rounded-xl text-xs font-semibold"
+                                >
+                                    <svg class="ico ico-sm"><use href="#i-doc"/></svg>
+                                    <span>Открыть PDF серии</span>
+                                </button>
+                            </div>
+                            <p x-show="lh.desc" class="text-sm text-main" x-text="lh.desc"></p>
+                            <div x-show="lh.related_sku" class="flex flex-wrap items-center gap-2 text-xs text-sub">
+                                <span>Подходит для модели:</span>
+                                <button type="button" @click="useDecoderExample(lh.related_sku)" class="btn px-2.5 py-1 rounded-lg font-mono font-semibold" x-text="lh.related_sku"></button>
+                            </div>
+                            <div x-show="lh.footnotes && lh.footnotes.length" class="surface-sub rounded-xl px-3.5 py-2.5 text-xs text-sub space-y-1">
+                                <template x-for="(fn, fi) in lh.footnotes" :key="'lh-fn-' + fi">
+                                    <div x-text="'• ' + fn"></div>
+                                </template>
+                            </div>
+                            <div class="text-[11.5px] text-muted font-mono flex flex-wrap gap-3">
+                                <span x-show="lh.section" x-text="'Раздел: ' + lh.section"></span>
+                                <span x-show="lh.series" x-text="'Серия: ' + lh.series"></span>
+                                <span x-show="lh.page_num != null" x-text="'Стр. ' + lh.page_num"></span>
+                            </div>
+                        </section>
+                    </template>
+                </div>
+            </template>
+
+            <!-- Найденные запчасти / ремкомплекты для введённой модели -->
+            <template x-if="!decoderLoading && decoderResult && decoderResult.model_spares && decoderResult.model_spares.length > 0">
+                <section class="pill-emerald rounded-2xl px-4 py-3 text-xs sm:text-sm space-y-2">
+                    <div class="font-bold">Подходящие запчасти / ремкомплекты:</div>
+                    <div class="flex flex-wrap gap-2">
+                        <template x-for="(sp, spIdx) in decoderResult.model_spares" :key="'sp-' + spIdx">
+                            <button type="button" @click="useDecoderExample(sp.related_sku || sp.main_sku)" class="btn px-2.5 py-1 rounded-lg font-mono text-xs font-semibold">
+                                <span x-text="sp.related_sku || sp.main_sku"></span>
+                                <span x-show="sp.desc" class="font-sans font-normal text-muted" x-text="'— ' + sp.desc"></span>
+                            </button>
+                        </template>
+                    </div>
+                </section>
+            </template>
+
+            <!-- Полный разбор кодировщика + интерактивное «Что можно поменять» -->
+            <template x-if="!decoderLoading && decoderResult && decoderResult.match">
+                <section class="panel rounded-2xl p-4 sm:p-6 space-y-5">
+                    <!-- Заголовок карточки серии -->
+                    <div class="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-line">
+                        <div class="space-y-1 min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h2 class="font-mono font-bold text-xl text-main" x-text="decoderResult.match.series || 'Серия'"></h2>
+                                <span class="text-sm sm:text-base font-medium text-sub" x-text="decoderResult.match.product_name"></span>
+                                <span x-show="decoderResult.match.needs_engineer" class="pill-amber text-[11px] font-semibold px-2.5 py-0.5 rounded-full">
+                                    Уточнить у инженера
+                                </span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted font-mono">
+                                <span x-show="decoderResult.match.section" x-text="decoderResult.match.section"></span>
+                                <span x-show="decoderResult.match.page_num != null" x-text="'Стр. ' + decoderResult.match.page_num"></span>
+                                <span x-show="decoderResult.match.trailing_sep_trimmed" class="pill-slate px-2 py-0.5 rounded" x-text="'отсечён хвост «' + decoderResult.match.trailing_sep_trimmed + '»'"></span>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                                type="button"
+                                @click="copyDecoderSku()"
+                                :class="copiedSku === decoderCopyValue ? 'pill-emerald' : 'btn'"
+                                class="px-3 py-2 rounded-xl text-xs font-semibold"
+                            >
+                                <svg x-show="copiedSku !== decoderCopyValue" class="ico ico-sm"><use href="#i-copy"/></svg>
+                                <svg x-show="copiedSku === decoderCopyValue" x-cloak class="ico ico-sm"><use href="#i-check"/></svg>
+                                <span x-text="copiedSku === decoderCopyValue ? 'Скопировано' : 'Копировать артикул'"></span>
+                            </button>
+                            <button
+                                type="button"
+                                x-show="decoderResult.match.catalog_pdf_id"
+                                @click="openDecoderPdf(decoderResult.match.catalog_pdf_id)"
+                                class="btn-primary-pdf px-3.5 py-2 rounded-xl text-xs font-semibold"
+                            >
+                                <svg class="ico ico-sm"><use href="#i-doc"/></svg>
+                                <span>Открыть PDF серии</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Другие подходящие серии (если артикул подходит к нескольким схемам) -->
+                    <div x-show="decoderResult.alt_matches && decoderResult.alt_matches.length > 0" class="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span class="text-muted mr-1">Другие подходящие серии:</span>
+                        <template x-for="am in (decoderResult.alt_matches || [])" :key="'am-' + am.encoder_id">
+                            <button type="button" @click="switchDecoderEncoder(am.encoder_id)" class="btn px-2.5 py-1 rounded-lg text-xs">
+                                <span class="font-mono font-semibold" x-text="am.series"></span>
+                                <span class="text-muted" x-text="'· ' + am.section"></span>
+                            </button>
+                        </template>
+                    </div>
+
+                    <!-- Подробная расшифровка + допустимые замены по каждому слоту -->
+                    <div class="space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h3 class="text-xs font-bold uppercase tracking-[0.08em] text-muted">Расшифровка и допустимые замены</h3>
+                            <span class="text-[11px] text-muted">клик по варианту сразу пересоберёт артикул</span>
+                        </div>
+
+                        <template x-for="tok in decoderResult.match.tokens" :key="'dtok-' + tok.index">
+                            <div class="dec-slot-row" :class="tok.skipped ? 'is-skipped' : ''">
+                                <div class="flex flex-wrap items-start justify-between gap-3">
+                                    <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                                        <span class="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md surface-sub text-muted shrink-0 mt-0.5" x-text="tok.kind === 'literal' ? 'фикс' : ('#' + tok.slot_pos)"></span>
+                                        <div class="min-w-0 space-y-0.5">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <span class="font-semibold text-sm text-main" x-text="tok.slot_name"></span>
+                                                <span x-show="tok.rep_index" class="pill-slate text-[10px] font-mono px-1.5 py-0.5 rounded" x-text="'мод. ' + tok.rep_index"></span>
+                                                <span x-show="tok.prefix_used" class="pill-violet text-[10px] font-mono px-1.5 py-0.5 rounded" x-text="'префикс ' + tok.prefix_used"></span>
+                                                <span x-show="tok.context_resolved" class="pill-sky text-[10px] font-mono px-1.5 py-0.5 rounded" x-text="'контекст ' + tok.context_resolved"></span>
+                                            </div>
+                                            <div class="text-xs sm:text-[13px] text-sub leading-snug" x-text="tok.desc"></div>
+                                            <div x-show="tok.condition_hint" class="text-[11px] text-muted" x-text="'Условие: ' + tok.condition_hint"></div>
+                                            <div x-show="tok.warn" class="text-[11.5px] text-amber font-medium" x-text="'⚠ ' + tok.warn"></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="shrink-0">
+                                        <span x-show="!tok.skipped" class="dec-slot-val" :class="tok.kind === 'literal' ? 'dec-tok-lit' : decoderTokenColorClass(tok.index)" x-text="tok.value"></span>
+                                        <span x-show="tok.skipped" class="font-mono text-xs italic text-muted px-2.5 py-1 rounded-lg surface-sub inline-block">пусто</span>
+                                    </div>
+                                </div>
+
+                                <!-- Что можно корректно поменять -->
+                                <template x-if="tok.alternatives && hasAnyAlternatives(tok)">
+                                    <div class="pt-2 border-t border-line space-y-2">
+                                        <!-- Списки вариантов -->
+                                        <template x-if="tok.alternatives.kind === 'choices'">
+                                            <div class="space-y-2">
+                                                <div x-show="tok.alternatives.items && tok.alternatives.items.length > 10" class="max-w-xs">
+                                                    <input type="text" x-model="decoderAltFilters[tok.index]" placeholder="Фильтр вариантов..." class="input w-full rounded-lg px-2.5 py-1 text-xs">
+                                                </div>
+                                                <div class="flex flex-wrap gap-1.5 max-h-52 overflow-y-auto thin-scroll pt-1.5 pb-1.5 pl-0.5 pr-1.5">
+                                                    <template x-for="(opt, oi) in filteredAltItems(tok)" :key="'alt-' + tok.index + '-' + oi + '-' + opt.code">
+                                                        <button
+                                                            type="button"
+                                                            @click="applyAltChoice(tok.index, opt.insert_value)"
+                                                            class="dec-alt-chip"
+                                                            :class="opt.is_current ? 'is-current' : ''"
+                                                            :title="opt.condition_hint || opt.desc"
+                                                        >
+                                                            <span class="font-mono font-bold" x-text="opt.is_empty ? 'пусто' : opt.code"></span>
+                                                            <span x-show="opt.desc" class="text-[11px] opacity-80 truncate max-w-[230px]" x-text="opt.desc"></span>
+                                                        </button>
+                                                    </template>
+                                                </div>
+                                                <!-- Диапазоны / шаблоны внутри pattern_enum -->
+                                                <div x-show="(tok.alternatives.ranges && tok.alternatives.ranges.length) || (tok.alternatives.patterns && tok.alternatives.patterns.length)" class="flex flex-wrap gap-1.5 text-[11px]">
+                                                    <template x-for="(rg, ri) in (tok.alternatives.ranges || [])" :key="'rg-' + tok.index + '-' + ri">
+                                                        <span class="pill-slate px-2 py-0.5 rounded-md font-mono" x-text="'Диапазон ' + rg.label + (rg.desc ? ' · ' + rg.desc : '')"></span>
+                                                    </template>
+                                                    <template x-for="(pt, pi) in (tok.alternatives.patterns || [])" :key="'pt-' + tok.index + '-' + pi">
+                                                        <span class="pill-violet px-2 py-0.5 rounded-md" :title="pt.desc">
+                                                            <span class="font-mono font-bold" x-text="pt.template"></span>
+                                                            <span x-show="pt.desc" class="opacity-80" x-text="' — ' + pt.desc"></span>
+                                                        </span>
+                                                    </template>
+                                                </div>
+                                            </div>
+                                        </template>
+
+                                        <!-- Числовой диапазон / свободное число -->
+                                        <template x-if="tok.alternatives.kind === 'number' && decoderAltDrafts[tok.index]">
+                                            <form @submit.prevent="applyAltDraft(tok, 'number')" class="flex flex-wrap items-center gap-2 text-xs">
+                                                <input
+                                                    type="number"
+                                                    :step="tok.alternatives.is_float ? 'any' : '1'"
+                                                    :min="tok.alternatives.min != null ? tok.alternatives.min : null"
+                                                    :max="tok.alternatives.max != null ? tok.alternatives.max : null"
+                                                    x-model="decoderAltDrafts[tok.index].value"
+                                                    class="input w-28 rounded-lg px-2.5 py-1 font-mono text-xs"
+                                                >
+                                                <span x-show="tok.alternatives.unit" class="font-mono text-muted" x-text="tok.alternatives.unit"></span>
+                                                <span x-show="tok.alternatives.min != null || tok.alternatives.max != null" class="text-muted" x-text="'допустимо: ' + (tok.alternatives.min ?? '…') + '–' + (tok.alternatives.max ?? '…')"></span>
+                                                <button type="submit" class="btn px-2.5 py-1 rounded-lg text-xs font-semibold">Применить</button>
+                                            </form>
+                                        </template>
+
+                                        <!-- Текстовое значение (free_pattern) -->
+                                        <template x-if="tok.alternatives.kind === 'text' && decoderAltDrafts[tok.index]">
+                                            <form @submit.prevent="applyAltDraft(tok, 'text')" class="flex flex-wrap items-center gap-2 text-xs">
+                                                <input type="text" x-model="decoderAltDrafts[tok.index].value" class="input w-36 rounded-lg px-2.5 py-1 font-mono text-xs">
+                                                <span x-show="tok.alternatives.note" class="text-muted" x-text="tok.alternatives.note"></span>
+                                                <button type="submit" class="btn px-2.5 py-1 rounded-lg text-xs font-semibold">Применить</button>
+                                            </form>
+                                        </template>
+
+                                        <!-- Пара наружный/внутренний диаметр (6/4) -->
+                                        <template x-if="tok.alternatives.kind === 'compound_pair' && decoderAltDrafts[tok.index]">
+                                            <form @submit.prevent="applyAltDraft(tok, 'compound_pair')" class="flex flex-wrap items-center gap-2 text-xs">
+                                                <input type="number" step="any" x-model="decoderAltDrafts[tok.index].outer" class="input w-20 rounded-lg px-2 py-1 font-mono text-xs" placeholder="Наружн.">
+                                                <span class="font-mono font-bold text-muted">/</span>
+                                                <input type="number" step="any" x-model="decoderAltDrafts[tok.index].inner" class="input w-20 rounded-lg px-2 py-1 font-mono text-xs" placeholder="Внутр.">
+                                                <span class="font-mono text-muted" x-text="tok.alternatives.unit || 'мм'"></span>
+                                                <button type="submit" class="btn px-2.5 py-1 rounded-lg text-xs font-semibold">Применить</button>
+                                            </form>
+                                        </template>
+
+                                        <!-- Битовая/позиционная маска (wildcard_mask, напр. HS 111) -->
+                                        <template x-if="tok.alternatives.kind === 'wildcard_mask'">
+                                            <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                                                <template x-for="pd in (tok.alternatives.positions || [])" :key="'wm-' + tok.index + '-' + pd.index">
+                                                    <div class="surface-sub rounded-xl p-2 space-y-1.5">
+                                                        <div class="text-[11px] font-semibold text-muted" x-text="(pd.index + 1) + '-я цифра: ' + pd.name"></div>
+                                                        <div class="flex flex-col gap-1">
+                                                            <template x-for="opt in pd.options" :key="'wmo-' + pd.index + '-' + opt.char">
+                                                                <button
+                                                                    type="button"
+                                                                    @click="applyAltWildcard(tok, pd.index, opt.char)"
+                                                                    class="dec-alt-chip w-full"
+                                                                    :class="opt.is_current ? 'is-current' : ''"
+                                                                >
+                                                                    <span class="font-mono font-bold" x-text="opt.char"></span>
+                                                                    <span class="text-[11px] truncate" x-text="opt.desc"></span>
+                                                                </button>
+                                                            </template>
+                                                        </div>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+
+                    <!-- Сноски из PDF -->
+                    <div x-show="decoderResult.match.footnotes && decoderResult.match.footnotes.length > 0" class="surface-sub rounded-xl px-4 py-3 text-xs text-sub space-y-1">
+                        <div class="font-bold text-main">Примечания:</div>
+                        <template x-for="(fn, fi) in decoderResult.match.footnotes" :key="'mfn-' + fi">
+                            <div x-text="'• ' + fn"></div>
+                        </template>
+                    </div>
+                </section>
+            </template>
+
+            <!-- Частичный разбор / ошибка при нажатии Enter (с кликабельным исправлением) -->
+            <template x-if="!decoderLoading && decoderResult && !decoderResult.ok">
+                <section class="panel rounded-2xl p-5 space-y-4">
+                    <div class="pill-rose rounded-xl px-4 py-3 text-sm font-medium">
+                        Не удалось полностью разобрать артикул <span class="font-mono font-bold" x-text="decoderResult.normalized || decoderResult.query"></span>.
+                    </div>
+
+                    <template x-if="decoderResult.partial">
+                        <div class="space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                                <div>
+                                    <span class="text-muted">Ближайшая серия:</span>
+                                    <strong class="font-mono text-main ml-1" x-text="decoderResult.partial.series"></strong>
+                                    <span class="text-sub ml-1" x-text="decoderResult.partial.product_name"></span>
+                                    <span x-show="decoderResult.partial.needs_engineer" class="pill-amber text-[10px] font-semibold px-2 py-0.5 rounded-full ml-1.5">Уточнить у инженера</span>
+                                </div>
+                                <button
+                                    type="button"
+                                    x-show="decoderResult.partial.catalog_pdf_id"
+                                    @click="openDecoderPdf(decoderResult.partial.catalog_pdf_id)"
+                                    class="btn px-3 py-1.5 rounded-xl text-xs font-semibold"
+                                >
+                                    <svg class="ico ico-sm"><use href="#i-doc"/></svg> Открыть PDF
+                                </button>
+                            </div>
+
+                            <!-- Кликабельная починка перепутанного разделителя (напр. SC-SDAA-25-50 -> SC-SDAA-25x50) -->
+                            <template x-if="decoderResult.partial.sep_fix">
+                                <button
+                                    type="button"
+                                    @click="applySepFix(decoderResult.partial.sep_fix)"
+                                    class="dec-fix-banner w-full justify-start"
+                                >
+                                    <span x-text="'Возможно, нужен разделитель «' + (decoderResult.partial.sep_fix.expected === 'x' ? '×' : decoderResult.partial.sep_fix.expected) + '» вместо «' + (decoderResult.partial.sep_fix.wrong === 'x' ? '×' : decoderResult.partial.sep_fix.wrong) + '»:'"></span>
+                                    <strong class="font-mono" x-text="decoderResult.partial.sep_fix.suggested_sku"></strong>
+                                    <span class="text-[11px] opacity-80 ml-auto">нажмите, чтобы подставить</span>
+                                </button>
+                            </template>
+
+                            <div class="surface-sub rounded-xl p-3.5 text-xs sm:text-sm space-y-2.5">
+                                <div class="flex flex-wrap gap-1.5 items-center">
+                                    <template x-for="(mt, mi) in (decoderResult.partial.matched || [])" :key="'pm-' + mi">
+                                        <span x-show="!mt.skipped" class="pill-emerald font-mono font-semibold px-2 py-0.5 rounded-md" :title="mt.slot_name + ': ' + mt.desc" x-text="mt.value"></span>
+                                    </template>
+                                    <button
+                                        type="button"
+                                        @click="trimPartialToBase(decoderResult.partial)"
+                                        class="pill-rose dec-partial-rest-btn font-mono font-bold px-2 py-0.5 rounded-md"
+                                        title="Нажмите, чтобы убрать ошибочный хвост и продолжить ввод"
+                                        x-text="decoderResult.partial.unmatched_rest || '(не хватает хвоста)'"
+                                    ></button>
+                                </div>
+                                <template x-if="decoderResult.partial.expected">
+                                    <div class="text-xs text-sub space-y-2 pt-1">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span>Ожидался параметр:</span>
+                                            <strong class="text-main" x-text="decoderResult.partial.expected.slot_name"></strong>
+                                            <button
+                                                type="button"
+                                                x-show="decoderResult.partial.expected.sep"
+                                                @click="trimPartialToBase(decoderResult.partial)"
+                                                class="dec-sep-chip font-mono"
+                                                :title="'Сбросить хвост и перейти к вводу после «' + (decoderResult.partial.expected.sep === 'x' ? '×' : decoderResult.partial.expected.sep) + '»'"
+                                                x-text="'после «' + (decoderResult.partial.expected.sep === 'x' ? '×' : decoderResult.partial.expected.sep) + '»'"
+                                            ></button>
+                                        </div>
+                                        <div class="flex flex-wrap gap-1.5" x-show="decoderResult.partial.expected.hints && decoderResult.partial.expected.hints.length">
+                                            <template x-for="(eh, ehi) in (decoderResult.partial.expected.hints || [])" :key="'eh-' + ehi">
+                                                <button
+                                                    type="button"
+                                                    @click="applyPartialHint(eh)"
+                                                    class="dec-hint-chip"
+                                                    :title="'Подставить «' + (eh.insert_sku || eh.token) + '» и продолжить ввод'"
+                                                >
+                                                    <span class="font-mono font-bold text-main" x-text="eh.token"></span>
+                                                    <span x-show="eh.label" class="text-muted truncate max-w-[200px]" x-text="eh.label"></span>
+                                                </button>
+                                            </template>
+                                        </div>
+                                        <div class="text-[11px] text-muted">нажмите на любой вариант выше (или на красный хвост), чтобы заменить и продолжить ввод</div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
+                </section>
+            </template>
+        </div>
+    </main>
+</div>

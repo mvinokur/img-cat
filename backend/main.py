@@ -36,6 +36,7 @@ from catalogs import (
 )
 from config import BASE_DIR, CATALOGS_DIR, FULL_CATALOG_DIR, ORIGINALS_DIR, THUMBS_DIR, ZIP_TZ_OFFSET_HOURS
 from database import get_db, init_db, log_activity
+from decoder import router as decoder_router
 from processor import (
     build_angle_rel_path,
     make_safe_sku,
@@ -55,6 +56,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(decoder_router)
 
 os.makedirs(ORIGINALS_DIR, exist_ok=True)
 os.makedirs(THUMBS_DIR, exist_ok=True)

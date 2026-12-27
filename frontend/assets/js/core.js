@@ -4,8 +4,9 @@
  * ============================================================================ */
 
 window.APP_TABS = [
-    { id: 'photos',  label: 'Фото',    accent: 'photo', icon: 'i-image' },
-    { id: 'catalog', label: 'Каталог', accent: 'pdf',   icon: 'i-doc' }
+    { id: 'photos',  label: 'Фото',    accent: 'photo',   icon: 'i-image' },
+    { id: 'catalog', label: 'Каталог', accent: 'pdf',     icon: 'i-doc' },
+    { id: 'decoder', label: 'Декодер', accent: 'decoder', icon: 'i-terminal' }
 ];
 
 window.normalizeTheme = function (raw) {
@@ -34,6 +35,7 @@ window.createCoreSlice = function () {
         activeTab: initialTab,
         uiTheme: initialTheme,
         journalFilter: initialTab === 'catalog' ? 'catalog' : 'photo',
+        _decoderLoaded: false,
         _photosLoaded: false,
         _catalogsLoaded: false,
 
@@ -164,6 +166,10 @@ window.createCoreSlice = function () {
             if (this.activeProduct) { this.closeModal(); return; }
             if (this.catalogCartOpen) { this.catalogCartOpen = false; return; }
             if (this.cartOpen) { this.cartOpen = false; return; }
+            if (this.activeTab === 'decoder' && (this.decoderRaw || this.decoderLocked)) {
+                this.resetDecoder();
+                return;
+            }
             if (document.activeElement && ['input', 'textarea'].includes(document.activeElement.tagName.toLowerCase())) {
                 document.activeElement.blur();
             }
@@ -181,9 +187,15 @@ window.createCoreSlice = function () {
             else url.searchParams.set('tab', tab);
             window.history.replaceState({}, '', url);
 
-            this.journalFilter = tab === 'catalog' ? 'catalog' : 'photo';
+            if (tab === 'catalog' || tab === 'photos') {
+                this.journalFilter = tab === 'catalog' ? 'catalog' : 'photo';
+            }
             if (this.currentUser && !this.isUploadPage) {
-                if (tab === 'catalog' && !this._catalogsLoaded) {
+                if (tab === 'decoder') {
+                    if (!this._decoderLoaded) await this.loadDecoderData();
+                    else this.refreshDecoderTagline();
+                    this.$nextTick(() => this.focusDecoderInput());
+                } else if (tab === 'catalog' && !this._catalogsLoaded) {
                     await this.loadPdfCatalogData();
                 } else if (tab === 'photos' && !this._photosLoaded) {
                     await this.loadPhotosData();
@@ -239,8 +251,10 @@ window.createCoreSlice = function () {
             this.resetPhotosOnLogout();
             this.resetCatalogsOnLogout();
             this.resetCatalogMapOnLogout();
+            this.resetDecoderOnLogout();
             this._photosLoaded = false;
             this._catalogsLoaded = false;
+            this._decoderLoaded = false;
         },
 
         async loadCatalogData() {
@@ -248,7 +262,9 @@ window.createCoreSlice = function () {
                 await this.fetchCategories();
                 return;
             }
-            if (this.activeTab === 'catalog') {
+            if (this.activeTab === 'decoder') {
+                await this.loadDecoderData();
+            } else if (this.activeTab === 'catalog') {
                 await this.loadPdfCatalogData();
             } else {
                 await this.loadPhotosData();
@@ -389,6 +405,10 @@ window.createCoreSlice = function () {
         },
 
         focusSearch() {
+            if (this.activeTab === 'decoder') {
+                this.focusDecoderInput();
+                return;
+            }
             const ref = this.activeTab === 'catalog' ? this.$refs.catalogSearch : this.$refs.photoSearch;
             if (ref) {
                 ref.focus();
