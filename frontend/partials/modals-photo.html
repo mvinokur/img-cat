@@ -12,10 +12,10 @@
                                 <svg x-show="copiedSku === activeProduct.sku" x-cloak class="ico ico-sm"><use href="#i-check"/></svg>
                                 <span x-text="copiedSku === activeProduct.sku ? 'Скопировано' : 'Копировать'"></span>
                             </button>
-                            <button x-show="canUpload && !renameOpen" type="button" @click="openRename()" class="pill-sky text-[11px] px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5 cursor-pointer">
+                            <button x-show="can('photos.upload') && !renameOpen" type="button" @click="openRename()" class="pill-sky text-[11px] px-2.5 py-1 rounded-lg font-medium flex items-center gap-1.5 cursor-pointer">
                                 <svg class="ico ico-sm"><use href="#i-edit"/></svg> Переименовать серию
                             </button>
-                            <button x-show="canDelete" type="button" @click="confirmDeleteSeries(activeProduct)" class="btn-danger text-[11px] px-2.5 py-1 rounded-lg font-medium">
+                            <button x-show="can('photos.delete')" type="button" @click="confirmDeleteSeries(activeProduct)" class="btn-danger text-[11px] px-2.5 py-1 rounded-lg font-medium">
                                 <svg class="ico ico-sm"><use href="#i-trash"/></svg> Удалить серию
                             </button>
                         </div>
@@ -38,7 +38,7 @@
                     </div>
                 </div>
 
-                <form x-show="canUpload && renameOpen" @submit.prevent="submitRename()" class="stat-tile-photo rounded-xl p-3.5 space-y-2">
+                <form x-show="can('photos.upload') && renameOpen" @submit.prevent="submitRename()" class="stat-tile-photo rounded-xl p-3.5 space-y-2">
                     <div class="flex flex-wrap items-center gap-2">
                         <input type="text" x-model="renameValue" placeholder="Новый артикул (напр. SC-D-C-30)" class="input flex-1 min-w-[220px] rounded-xl px-3.5 py-2 text-sm font-mono" :disabled="renaming" required>
                         <button type="submit" :disabled="renaming || !renameValue.trim()" class="btn-primary-photo px-4 py-2 rounded-xl text-xs font-semibold" x-text="renaming ? 'Сохраняем...' : 'Сохранить'"></button>
@@ -65,23 +65,23 @@
                                     <span :class="angle.png_path ? 'pill-violet' : 'pill-rose line-through opacity-75'" class="px-1.5 py-0.5 rounded">PNG</span>
                                 </div>
                             </div>
-                            <div x-show="canUpload && activeProduct.angles.length > 1" class="flex items-center gap-1.5 mb-2.5">
+                            <div x-show="can('photos.upload') && activeProduct.angles.length > 1" class="flex items-center gap-1.5 mb-2.5">
                                 <button type="button" @click="moveAngle(idx, -1)" :disabled="idx === 0 || reordering" title="Сдвинуть влево" class="btn px-2.5 py-1.5 rounded-lg"><svg class="ico ico-sm"><use href="#i-arrow-left"/></svg></button>
                                 <button type="button" @click="moveAngle(idx, 1)" :disabled="idx === activeProduct.angles.length - 1 || reordering" title="Сдвинуть вправо" class="btn px-2.5 py-1.5 rounded-lg"><svg class="ico ico-sm"><use href="#i-arrow-right"/></svg></button>
                                 <button type="button" x-show="idx > 0" @click="makeAngleFirst(idx)" :disabled="reordering" class="pill-amber flex-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-45">
                                     <svg class="ico ico-sm"><use href="#i-star"/></svg> Сделать главным
                                 </button>
                             </div>
-                            <div class="flex flex-wrap gap-1.5">
-                                <a x-show="angle.jpg_path" :href="'/storage/originals/' + angle.jpg_path + '?v=' + (angle.version || 0)" download class="btn flex-1 py-1.5 px-2 rounded-xl text-xs font-medium"><svg class="ico ico-sm"><use href="#i-download"/></svg> JPG</a>
-                                <a x-show="angle.png_path" :href="'/storage/originals/' + angle.png_path + '?v=' + (angle.version || 0)" download class="btn flex-1 py-1.5 px-2 rounded-xl text-xs font-medium"><svg class="ico ico-sm"><use href="#i-download"/></svg> PNG</a>
+                            <div x-show="can('photos.download') || can('photos.delete')" class="flex flex-wrap gap-1.5">
+                                <a x-show="angle.jpg_path && can('photos.download')" :href="'/storage/originals/' + angle.jpg_path + '?v=' + (angle.version || 0)" download class="btn flex-1 py-1.5 px-2 rounded-xl text-xs font-medium"><svg class="ico ico-sm"><use href="#i-download"/></svg> JPG</a>
+                                <a x-show="angle.png_path && can('photos.download')" :href="'/storage/originals/' + angle.png_path + '?v=' + (angle.version || 0)" download class="btn flex-1 py-1.5 px-2 rounded-xl text-xs font-medium"><svg class="ico ico-sm"><use href="#i-download"/></svg> PNG</a>
                                 <div class="w-full flex gap-1.5 mt-0.5">
-                                    <button @click="toggleAngleInCart(activeProduct, angle)" :class="isAngleInCart(angle.id) ? 'btn-primary-green' : 'btn-primary-photo'" class="flex-1 py-2 rounded-xl text-xs font-semibold">
+                                    <button x-show="can('photos.download')" @click="toggleAngleInCart(activeProduct, angle)" :class="isAngleInCart(angle.id) ? 'btn-primary-green' : 'btn-primary-photo'" class="flex-1 py-2 rounded-xl text-xs font-semibold">
                                         <svg x-show="isAngleInCart(angle.id)" class="ico ico-sm"><use href="#i-check"/></svg>
                                         <svg x-show="!isAngleInCart(angle.id)" class="ico ico-sm"><use href="#i-plus"/></svg>
                                         <span x-text="isAngleInCart(angle.id) ? 'В корзине' : 'В корзину'"></span>
                                     </button>
-                                    <button x-show="canDelete" @click="confirmDeleteAngle(activeProduct, angle)" title="Удалить это фото" class="btn-danger px-3 py-2 rounded-xl shrink-0">
+                                    <button x-show="can('photos.delete')" @click="confirmDeleteAngle(activeProduct, angle)" title="Удалить это фото" class="btn-danger px-3 py-2 rounded-xl shrink-0">
                                         <svg class="ico ico-sm"><use href="#i-trash"/></svg>
                                     </button>
                                 </div>
@@ -138,7 +138,7 @@
             </label>
             <div class="flex gap-2">
                 <button @click="clearCart()" class="btn px-4 py-2.5 rounded-xl text-xs font-semibold">Очистить</button>
-                <button @click="downloadCart()" :disabled="exporting" class="btn-primary-green flex-1 py-2.5 rounded-xl text-xs sm:text-sm font-bold">
+                <button x-show="can('photos.download')" @click="downloadCart()" :disabled="exporting" class="btn-primary-green flex-1 py-2.5 rounded-xl text-xs sm:text-sm font-bold">
                     <svg class="ico ico-sm"><use href="#i-download"/></svg>
                     <span x-text="exporting ? 'Формирование ZIP...' : 'Скачать ZIP-архив'"></span>
                 </button>

@@ -3,7 +3,7 @@ backend/decoder.py — Серверный движок декодера арти
 
 ВАЖНО:
 - catalog_compiled.json НИКОГДА не отдаётся в браузер и не монтируется как StaticFiles.
-- Все эндпоинты требуют Depends(get_current_user) — доступны всем авторизованным пользователям.
+- Все эндпоинты требуют Depends(require_perm("tab.decoder")) — доступны пользователям с правом на вкладку «Декодер».
 - Служебные поля парсера (engineering_issues, note, roundtrip_ok, manual_queue,
   verified_by, verified_at, a4_pdf, header_text и т.п.) наружу НЕ возвращаются.
 - Нижнее подчёркивание '_' и дефис '-' интерпретируются равнозначно.
@@ -22,7 +22,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 
-from auth import get_current_user
+from auth import require_perm
 from database import get_db
 
 try:
@@ -2477,7 +2477,7 @@ def _list_custom_emoji_files() -> list[str]:
 
 
 # ============================================================================
-# ЗАЩИЩЁННЫЕ API ЭНДПОИНТЫ (Depends(get_current_user))
+# ЗАЩИЩЁННЫЕ API ЭНДПОИНТЫ (Depends(require_perm("tab.decoder")))
 # ============================================================================
 
 def _clean_str_list(raw: Any, max_items: int = 200, max_len: int = 180) -> list[str]:
@@ -2617,7 +2617,7 @@ def _load_ambient_config() -> dict[str, Any]:
 
 
 @router.get("/meta")
-def decoder_meta(_: dict = Depends(get_current_user)):
+def decoder_meta(_: dict = Depends(require_perm("tab.decoder"))):
     ok = _ensure_loaded()
     emojis = _list_custom_emoji_files()
     amb = _load_ambient_config()
@@ -2650,7 +2650,7 @@ def decoder_meta(_: dict = Depends(get_current_user)):
 
 
 @router.get("/suggest")
-def decoder_suggest(q: str = Query("", max_length=200), _: dict = Depends(get_current_user)):
+def decoder_suggest(q: str = Query("", max_length=200), _: dict = Depends(require_perm("tab.decoder"))):
     if not _ensure_loaded():
         return {"available": False, "status": "unavailable", "segments": [], "next_hints": []}
     return _build_suggest(q)
@@ -2660,7 +2660,7 @@ def decoder_suggest(q: str = Query("", max_length=200), _: dict = Depends(get_cu
 def decoder_decode(
     q: str = Query("", max_length=200),
     encoder_id: str = Query("", max_length=200),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(require_perm("tab.decoder")),
 ):
     if not _ensure_loaded():
         return {"available": False, "ok": False, "query": q}
@@ -2668,7 +2668,7 @@ def decoder_decode(
 
 
 @router.get("/emoji")
-def decoder_emoji_list(_: dict = Depends(get_current_user)):
+def decoder_emoji_list(_: dict = Depends(require_perm("tab.decoder"))):
     files = _list_custom_emoji_files()
     return {
         "count": len(files),
@@ -2677,7 +2677,7 @@ def decoder_emoji_list(_: dict = Depends(get_current_user)):
 
 
 @router.get("/emoji/{filename}")
-def decoder_emoji_file(filename: str, _: dict = Depends(get_current_user)):
+def decoder_emoji_file(filename: str, _: dict = Depends(require_perm("tab.decoder"))):
     if os.path.basename(filename) != filename or filename.startswith("."):
         raise HTTPException(status_code=400, detail="Некорректное имя файла")
     ext = os.path.splitext(filename)[1].lower()

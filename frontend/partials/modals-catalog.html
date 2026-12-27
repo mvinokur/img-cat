@@ -21,13 +21,13 @@
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 shrink-0">
                     <a :href="catalogFileUrl(activeCatalog)" target="_blank" rel="noopener" class="btn px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap"><svg class="ico ico-sm"><use href="#i-external"/></svg> В новой вкладке</a>
-                    <a :href="catalogFileUrl(activeCatalog)" :download="activeCatalog.download_name || activeCatalog.filename" class="btn px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap"><svg class="ico ico-sm"><use href="#i-download"/></svg> Скачать</a>
-                    <button @click="toggleCatalogInCart(activeCatalog)" :class="isCatalogInCart(activeCatalog.id) ? 'btn-primary-green' : 'btn-primary-pdf'" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap">
+                    <a x-show="can('catalog.download')" :href="catalogFileUrl(activeCatalog)" :download="activeCatalog.download_name || activeCatalog.filename" class="btn px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap"><svg class="ico ico-sm"><use href="#i-download"/></svg> Скачать</a>
+                    <button x-show="can('catalog.download')" @click="toggleCatalogInCart(activeCatalog)" :class="isCatalogInCart(activeCatalog.id) ? 'btn-primary-green' : 'btn-primary-pdf'" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap">
                         <svg x-show="isCatalogInCart(activeCatalog.id)" class="ico ico-sm"><use href="#i-check"/></svg>
                         <svg x-show="!isCatalogInCart(activeCatalog.id)" class="ico ico-sm"><use href="#i-plus"/></svg>
                         <span x-text="isCatalogInCart(activeCatalog.id) ? 'В корзине' : 'В корзину'"></span>
                     </button>
-                    <button x-show="canDelete" @click="confirmDeleteCatalog(activeCatalog)" class="btn-danger p-1.5 rounded-lg" title="Удалить PDF"><svg class="ico ico-sm"><use href="#i-trash"/></svg></button>
+                    <button x-show="can('catalog.delete')" @click="confirmDeleteCatalog(activeCatalog)" class="btn-danger p-1.5 rounded-lg" title="Удалить PDF"><svg class="ico ico-sm"><use href="#i-trash"/></svg></button>
                     <button @click="closeCatalogPreview()" class="btn p-1.5 rounded-lg" title="Закрыть (Esc)"><svg class="ico"><use href="#i-close"/></svg></button>
                 </div>
             </div>
@@ -81,7 +81,7 @@
             </label>
             <div class="flex gap-2">
                 <button @click="clearCatalogCart()" class="btn px-4 py-2.5 rounded-xl text-xs font-semibold">Очистить</button>
-                <button @click="downloadCatalogCart()" :disabled="catalogExporting" class="btn-primary-green flex-1 py-2.5 rounded-xl text-xs sm:text-sm font-bold">
+                <button x-show="can('catalog.download')" @click="downloadCatalogCart()" :disabled="catalogExporting" class="btn-primary-green flex-1 py-2.5 rounded-xl text-xs sm:text-sm font-bold">
                     <svg class="ico ico-sm"><use href="#i-download"/></svg>
                     <span x-text="catalogExporting ? 'Формирование ZIP...' : 'Скачать ZIP-архив'"></span>
                 </button>
@@ -219,7 +219,7 @@
 
             <div x-show="fullCatalog && !fullCatalog.exists && !fullCatalogLoading" class="pill-amber rounded-xl px-4 py-3 text-xs leading-relaxed space-y-1">
                 <div class="font-semibold">Файл полного каталога пока не загружен на сервер</div>
-                <p>Поместите <code class="font-mono">SPC-PNEUMATIC (Электронная версия).pdf</code> в папку <code class="font-mono">full-catalog/</code> рядом с <code class="font-mono">catalogs/</code> и нажмите «Синхронизировать».</p>
+                <p>Поместите <code class="font-mono">SPC-PNEUMATIC (Электронная версия).pdf</code> в папку <code class="font-mono">full-catalog/</code> рядом с <code class="font-mono">catalogs/</code> — файл подтянется автоматически (или нажмите «Обновить»).</p>
             </div>
 
             <p x-show="fullCatalogError" class="pill-amber text-xs rounded-xl px-3.5 py-2.5" x-text="fullCatalogError"></p>
@@ -262,7 +262,8 @@
             </button>
             <div class="flex items-center gap-2 ml-auto">
                 <button type="button" @click="fullCatalogModalOpen = false" class="btn px-4 py-2 rounded-xl text-xs font-semibold">Закрыть</button>
-                <a x-show="fullCatalog && fullCatalog.exists" :href="fullCatalogDownloadUrl()" :download="fullCatalog?.filename || 'SPC-PNEUMATIC (Электронная версия).pdf'" class="btn-primary-pdf px-5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap">
+                <span x-show="fullCatalog && fullCatalog.exists && !can('catalog.download')" class="pill-amber px-3 py-2 rounded-xl text-xs font-medium">Скачивание ограничено правами</span>
+                <a x-show="fullCatalog && fullCatalog.exists && can('catalog.download')" :href="fullCatalogDownloadUrl()" :download="fullCatalog?.filename || 'SPC-PNEUMATIC (Электронная версия).pdf'" class="btn-primary-pdf px-5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap">
                     <svg class="ico ico-sm"><use href="#i-download"/></svg>
                     <span>Скачать PDF</span>
                     <span x-show="fullCatalog?.size_human" class="btn-counter font-mono text-[11px] px-1.5 py-0.5 rounded leading-none" x-text="(fullCatalog?.size_human || '') + (fullCatalog?.page_count != null ? ' · ' + fullCatalog.page_count + ' стр.' : '')"></span>

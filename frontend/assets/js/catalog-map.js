@@ -117,6 +117,11 @@ window.createCatalogMapSlice = function () {
                 const res = await fetch('/api/catalogs/map');
                 if (res.status === 401) { this.handleUnauthorized(); return; }
                 const data = await res.json().catch(() => ({}));
+                if (res.status === 403) {
+                    this.catalogMapError = data.detail || 'Недостаточно прав для просмотра карты каталога';
+                    this.handleForbidden(this.catalogMapError);
+                    return;
+                }
                 if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
                 this.catalogMapSections = data.sections || [];
                 this.catalogMapStats = data.stats || {

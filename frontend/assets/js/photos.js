@@ -7,7 +7,6 @@ window.createPhotosSlice = function () {
     const savedSidebar = localStorage.getItem('sidebar_open');
     const defaultSidebar = savedSidebar === null ? (window.innerWidth >= 768) : (savedSidebar === 'true');
     const savedLimit = parseInt(localStorage.getItem('catalog_limit') || '48', 10);
-    const savedPreferPng = localStorage.getItem('prefer_png');
     const savedModalBg = localStorage.getItem('modal_bg_mode');
 
     return {
@@ -35,7 +34,7 @@ window.createPhotosSlice = function () {
         recentMedia: [],
 
         activeProduct: null,
-        preferPng: savedPreferPng === null ? true : (savedPreferPng === 'true'),
+        preferPng: true,
         modalBgMode: ['glass', 'checker', 'light'].includes(savedModalBg) ? savedModalBg : 'glass',
         modalFormat: 'png',
         imgFallback: {},
@@ -89,14 +88,16 @@ window.createPhotosSlice = function () {
         },
 
         async loadPhotosData() {
+            if (!this.can('tab.photos')) return;
             this._photosLoaded = true;
-            await Promise.all([
+            const tasks = [
                 this.fetchCategories(),
                 this.fetchProducts(),
                 this.fetchRecentMedia(),
-                this.fetchActivityLog(),
-                this.validateCart()
-            ]);
+                this.fetchActivityLog()
+            ];
+            if (this.can('photos.download')) tasks.push(this.validateCart());
+            await Promise.all(tasks);
         },
 
         toggleSidebar() {
@@ -120,8 +121,7 @@ window.createPhotosSlice = function () {
         },
 
         setPreferPng(val) {
-            this.preferPng = !!val;
-            localStorage.setItem('prefer_png', String(this.preferPng));
+            this.preferPng = true;
             this.imgFallback = {};
         },
 
@@ -183,6 +183,11 @@ window.createPhotosSlice = function () {
         async fetchCategories() {
             const res = await fetch('/api/categories');
             if (res.status === 401) { this.handleUnauthorized(); return; }
+            if (res.status === 403) {
+                const err = await res.json().catch(() => ({}));
+                this.handleForbidden(err.detail);
+                return;
+            }
             if (!res.ok) return;
             const data = await res.json();
             this.categoryTree = data.tree;
@@ -206,6 +211,11 @@ window.createPhotosSlice = function () {
                 });
                 const res = await fetch('/api/products?' + params.toString());
                 if (res.status === 401) { this.handleUnauthorized(); return; }
+                if (res.status === 403) {
+                    const err = await res.json().catch(() => ({}));
+                    this.handleForbidden(err.detail);
+                    return;
+                }
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const data = await res.json();
                 this.products = data.items || [];
@@ -383,6 +393,11 @@ window.createPhotosSlice = function () {
             try {
                 const res = await fetch(`/api/products/${productId}`);
                 if (res.status === 401) { this.handleUnauthorized(); return; }
+                if (res.status === 403) {
+                    const err = await res.json().catch(() => ({}));
+                    this.handleForbidden(err.detail);
+                    return;
+                }
                 if (!res.ok) throw new Error('Товар не найден');
                 const prod = await res.json();
                 this.openModal(prod);
@@ -492,6 +507,12 @@ window.createPhotosSlice = function () {
             try {
                 const res = await fetch(`/api/products/${target.id}`, { method: 'DELETE' });
                 if (res.status === 401) { this.handleUnauthorized(); return; }
+                if (res.status === 403) {
+                    const err = await res.json().catch(() => ({}));
+                    this.productToDelete = null;
+                    this.handleForbidden(err.detail);
+                    return;
+                }
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
                     throw new Error(err.detail || 'Ошибка удаления');
@@ -528,6 +549,11 @@ window.createPhotosSlice = function () {
                 const res = await fetch(`/api/angles/${angle.id}`, { method: 'DELETE' });
                 if (res.status === 401) { this.handleUnauthorized(); return; }
                 const data = await res.json().catch(() => ({}));
+                if (res.status === 403) {
+                    this.angleToDelete = null;
+                    this.handleForbidden(data.detail);
+                    return;
+                }
                 if (!res.ok) throw new Error(data.detail || 'Ошибка удаления фото');
                 this.cart = this.cart.filter(item => item.angle_id !== angle.id);
                 this.saveCart();
@@ -635,6 +661,10 @@ window.createPhotosSlice = function () {
         },
 
         async downloadCart() {
+            if (!this.can('photos.download')) {
+                this.handleForbidden('Нет прав на скачивание фото');
+                return;
+            }
             this.exporting = true;
             try {
                 const check = await fetch('/api/me');
@@ -693,6 +723,11 @@ window.createPhotosSlice = function () {
             try {
                 const res = await fetch('/api/upload', { method: 'POST', body: formData });
                 if (res.status === 401) { this.handleUnauthorized(); return; }
+                if (res.status === 403) {
+                    const err = await res.json().catch(() => ({}));
+                    this.handleForbidden(err.detail);
+                    return;
+                }
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
                     throw new Error(err.detail || ('HTTP ' + res.status));
@@ -715,6 +750,11 @@ window.createPhotosSlice = function () {
                     body: JSON.stringify({ prefix: this.dictPrefix, title: this.dictTitle })
                 });
                 if (res.status === 401) { this.handleUnauthorized(); return; }
+                if (res.status === 403) {
+                    const err = await res.json().catch(() => ({}));
+                    this.handleForbidden(err.detail);
+                    return;
+                }
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
                     throw new Error(err.detail || ('HTTP ' + res.status));

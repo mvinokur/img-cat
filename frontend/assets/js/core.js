@@ -4,9 +4,9 @@
  * ============================================================================ */
 
 window.APP_TABS = [
-    { id: 'photos',  label: 'Фото',    accent: 'photo',   icon: 'i-image' },
-    { id: 'catalog', label: 'Каталог', accent: 'pdf',     icon: 'i-doc' },
-    { id: 'decoder', label: 'Декодер', accent: 'decoder', icon: 'i-terminal' }
+    { id: 'photos',  label: 'Фото',    accent: 'photo',   icon: 'i-image',    perm: 'tab.photos' },
+    { id: 'catalog', label: 'Каталог', accent: 'pdf',     icon: 'i-doc',      perm: 'tab.catalog' },
+    { id: 'decoder', label: 'Декодер', accent: 'decoder', icon: 'i-terminal', perm: 'tab.decoder' }
 ];
 
 window.normalizeTheme = function (raw) {
@@ -25,10 +25,13 @@ window.createCoreSlice = function () {
         : (validTabs.includes(savedTab) ? savedTab : validTabs[0]);
 
     const savedTopMode = localStorage.getItem('top_panel_mode');
+    const initialHideTop = localStorage.getItem('hide_top_panel') === 'true';
     const initialTheme = window.normalizeTheme(localStorage.getItem('ui_theme'));
 
     document.documentElement.dataset.tab = initialTab;
     document.documentElement.dataset.theme = initialTheme;
+    if (initialHideTop) document.documentElement.dataset.hideTop = '1';
+    else delete document.documentElement.dataset.hideTop;
 
     return {
         tabs: window.APP_TABS,
@@ -41,14 +44,26 @@ window.createCoreSlice = function () {
 
         authChecked: false,
         currentUser: null,
-        canUpload: false,
-        canDelete: false,
+        displayName: '',
+        permissions: [],
+        isDesigner: false,
+        isSuperadmin: false,
         loginUsername: '',
         loginPassword: '',
         loginError: '',
         loggingIn: false,
 
+        settingsModalOpen: false,
+        pwFormOpen: false,
+        pwCurrent: '',
+        pwNew: '',
+        pwConfirm: '',
+        pwError: '',
+        pwSuccess: '',
+        pwSaving: false,
+
         isUploadPage: window.location.pathname === '/upload-items',
+        hideTopPanel: initialHideTop,
         topPanelMode: ['recent', 'log', 'hidden'].includes(savedTopMode) ? savedTopMode : 'recent',
         activityLog: [],
         scrolledDown: false,
@@ -67,6 +82,27 @@ window.createCoreSlice = function () {
         toastMessage: '',
         _toastTimer: null,
 
+        can(permKey) {
+            return Array.isArray(this.permissions) && this.permissions.includes(permKey);
+        },
+
+        get canUpload() {
+            return this.can('photos.upload');
+        },
+
+        get canDelete() {
+            return this.can('photos.delete');
+        },
+
+        get visibleTabs() {
+            if (!this.currentUser) return this.tabs;
+            return this.tabs.filter(t => !t.perm || this.can(t.perm));
+        },
+
+        get hasNoAllowedTabs() {
+            return this.authChecked && !!this.currentUser && !this.isUploadPage && this.visibleTabs.length === 0;
+        },
+
         get hasOpenOverlay() {
             return [
                 this.activeCatalog,
@@ -81,6 +117,7 @@ window.createCoreSlice = function () {
                 this.catalogSyncReport,
                 this.fullCatalogModalOpen,
                 this.generatorModalOpen,
+                this.settingsModalOpen,
                 this.authChecked && !this.currentUser
             ].some(Boolean);
         },
@@ -105,12 +142,102 @@ window.createCoreSlice = function () {
             }
         },
 
-        toggleTheme() {
-            const next = this.uiTheme === 'dark' ? 'light' : 'dark';
+        setTheme(theme) {
+            const next = window.normalizeTheme(theme);
+            if (this.uiTheme === next) return;
             this.uiTheme = next;
             localStorage.setItem('ui_theme', next);
             document.documentElement.dataset.theme = next;
             this.showToast(next === 'dark' ? 'Тёмная тема' : 'Светлая тема');
+        },
+
+        toggleTheme() {
+            this.setTheme(this.uiTheme === 'dark' ? 'light' : 'dark');
+        },
+
+        toggleHideTopPanel(forceVal = null) {
+            const next = (forceVal === null || typeof forceVal !== 'boolean') ? !this.hideTopPanel : forceVal;
+            this.hideTopPanel = next;
+            localStorage.setItem('hide_top_panel', String(next));
+            if (next) document.documentElement.dataset.hideTop = '1';
+            else delete document.documentElement.dataset.hideTop;
+            this.showToast(next ? 'Блок с журналом скрыт' : 'Блок с журналом показан');
+            if (!next && this.currentUser && !this.isUploadPage && (this.activeTab === 'photos' || this.activeTab === 'catalog')) {
+                this.refreshTopShowcase();
+            }
+        },
+
+        openSettingsModal() {
+            this.hidePdfTooltip();
+            this.pwError = '';
+            this.pwSuccess = '';
+            this.pwFormOpen = false;
+            this.settingsModalOpen = true;
+        },
+
+        closeSettingsModal() {
+            this.settingsModalOpen = false;
+            this.pwFormOpen = false;
+            this.pwCurrent = '';
+            this.pwNew = '';
+            this.pwConfirm = '';
+            this.pwError = '';
+        },
+
+        togglePasswordForm(forceState = null) {
+            const next = (forceState === null || typeof forceState !== 'boolean') ? !this.pwFormOpen : forceState;
+            this.pwFormOpen = next;
+            this.pwError = '';
+            if (!next) {
+                this.pwCurrent = '';
+                this.pwNew = '';
+                this.pwConfirm = '';
+            }
+        },
+
+        async submitPasswordChange() {
+            this.pwError = '';
+            this.pwSuccess = '';
+            if (!this.pwCurrent) {
+                this.pwError = 'Введите текущий пароль';
+                return;
+            }
+            if (!this.pwNew || this.pwNew.length < 6) {
+                this.pwError = 'Новый пароль должен содержать не менее 6 символов';
+                return;
+            }
+            if (this.pwNew !== this.pwConfirm) {
+                this.pwError = 'Новые пароли не совпадают';
+                return;
+            }
+            this.pwSaving = true;
+            try {
+                const res = await fetch('/api/me/password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        current_password: this.pwCurrent,
+                        new_password: this.pwNew
+                    })
+                });
+                if (res.status === 401) { this.handleUnauthorized(); return; }
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+                this.pwCurrent = '';
+                this.pwNew = '';
+                this.pwConfirm = '';
+                this.pwFormOpen = false;
+                this.pwSuccess = data.message || 'Пароль обновлён';
+                this.showToast('Пароль изменён');
+            } catch (e) {
+                this.pwError = e.message;
+            } finally {
+                this.pwSaving = false;
+            }
+        },
+
+        handleForbidden(msg) {
+            this.showToast(msg || 'Недостаточно прав для этого действия');
         },
 
         showToast(msg) {
@@ -153,6 +280,7 @@ window.createCoreSlice = function () {
 
         handleEscape() {
             this.hidePdfTooltip();
+            if (this.settingsModalOpen) { this.closeSettingsModal(); return; }
             if (this.catalogSyncReport) { this.catalogSyncReport = null; return; }
             if (this.fullCatalogModalOpen) { this.fullCatalogModalOpen = false; return; }
             if (this.generatorModalOpen) { this.generatorModalOpen = false; return; }
@@ -175,20 +303,47 @@ window.createCoreSlice = function () {
             }
         },
 
+        ensureAllowedTab() {
+            const allowed = this.visibleTabs;
+            if (!allowed.length) return false;
+            if (!allowed.some(t => t.id === this.activeTab)) {
+                const nextTab = allowed[0].id;
+                this.activeTab = nextTab;
+                document.documentElement.dataset.tab = nextTab;
+                localStorage.setItem('active_tab', nextTab);
+                const url = new URL(window.location.href);
+                if (nextTab === allowed[0].id) url.searchParams.delete('tab');
+                else url.searchParams.set('tab', nextTab);
+                window.history.replaceState({}, '', url);
+            }
+            if (this.activeTab === 'catalog' && this.can('tab.catalog')) {
+                this.journalFilter = 'catalog';
+            } else if (this.activeTab === 'photos' && this.can('tab.photos')) {
+                this.journalFilter = 'photo';
+            } else if (!this.can('tab.photos') && this.can('tab.catalog')) {
+                this.journalFilter = 'catalog';
+            } else if (this.can('tab.photos') && !this.can('tab.catalog')) {
+                this.journalFilter = 'photo';
+            }
+            return true;
+        },
+
         async switchTab(tab) {
-            if (!this.tabs.some(t => t.id === tab) || this.activeTab === tab) return;
+            if (!this.visibleTabs.some(t => t.id === tab) || this.activeTab === tab) return;
             this.hidePdfTooltip();
             this.activeTab = tab;
             document.documentElement.dataset.tab = tab;
             localStorage.setItem('active_tab', tab);
 
             const url = new URL(window.location.href);
-            if (tab === this.tabs[0].id) url.searchParams.delete('tab');
+            if (tab === this.visibleTabs[0].id) url.searchParams.delete('tab');
             else url.searchParams.set('tab', tab);
             window.history.replaceState({}, '', url);
 
-            if (tab === 'catalog' || tab === 'photos') {
-                this.journalFilter = tab === 'catalog' ? 'catalog' : 'photo';
+            if (tab === 'catalog' && this.can('tab.catalog')) {
+                this.journalFilter = 'catalog';
+            } else if (tab === 'photos' && this.can('tab.photos')) {
+                this.journalFilter = 'photo';
             }
             if (this.currentUser && !this.isUploadPage) {
                 if (tab === 'decoder') {
@@ -199,7 +354,7 @@ window.createCoreSlice = function () {
                     await this.loadPdfCatalogData();
                 } else if (tab === 'photos' && !this._photosLoaded) {
                     await this.loadPhotosData();
-                } else {
+                } else if (tab === 'photos' || tab === 'catalog') {
                     this.fetchActivityLog();
                 }
             }
@@ -230,10 +385,21 @@ window.createCoreSlice = function () {
         },
 
         async fetchActivityLog() {
+            if (!this.can('tab.photos') && !this.can('tab.catalog')) {
+                this.activityLog = [];
+                return;
+            }
+            let et = this.journalFilter || 'all';
+            if (et === 'photo' && !this.can('tab.photos')) et = 'catalog';
+            if (et === 'catalog' && !this.can('tab.catalog')) et = 'photo';
+            if (et === 'all' && !(this.can('tab.photos') && this.can('tab.catalog'))) {
+                et = this.can('tab.photos') ? 'photo' : 'catalog';
+            }
+            this.journalFilter = et;
             try {
-                const et = this.journalFilter || 'all';
                 const res = await fetch(`/api/activity-log?limit=150&entity_type=${encodeURIComponent(et)}`);
                 if (res.status === 401) { this.handleUnauthorized(); return; }
+                if (res.status === 403) { this.activityLog = []; return; }
                 if (res.ok) {
                     const data = await res.json();
                     this.activityLog = data.items || [];
@@ -245,8 +411,12 @@ window.createCoreSlice = function () {
 
         handleUnauthorized() {
             this.currentUser = null;
-            this.canUpload = false;
-            this.canDelete = false;
+            this.displayName = '';
+            this.permissions = [];
+            this.isDesigner = false;
+            this.isSuperadmin = false;
+            this.closeSettingsModal();
+            this.pwSuccess = '';
             this.activityLog = [];
             this.resetPhotosOnLogout();
             this.resetCatalogsOnLogout();
@@ -257,16 +427,34 @@ window.createCoreSlice = function () {
             this._decoderLoaded = false;
         },
 
+        applyUserPayload(data) {
+            this.currentUser = data.username || null;
+            this.displayName = data.display_name || '';
+            this.isDesigner = !!data.is_designer;
+            this.isSuperadmin = !!data.is_superadmin;
+            if (Array.isArray(data.permissions)) {
+                this.permissions = data.permissions;
+            } else {
+                const fallback = ['tab.photos', 'tab.catalog', 'tab.decoder', 'photos.download', 'catalog.download'];
+                if (data.can_upload) fallback.push('photos.upload', 'catalog.upload');
+                if (data.can_delete) fallback.push('photos.delete', 'catalog.delete');
+                this.permissions = fallback;
+            }
+        },
+
         async loadCatalogData() {
             if (this.isUploadPage) {
-                await this.fetchCategories();
+                if (this.can('photos.upload') || this.can('tab.photos')) {
+                    await this.fetchCategories();
+                }
                 return;
             }
+            if (!this.ensureAllowedTab()) return;
             if (this.activeTab === 'decoder') {
                 await this.loadDecoderData();
             } else if (this.activeTab === 'catalog') {
                 await this.loadPdfCatalogData();
-            } else {
+            } else if (this.activeTab === 'photos') {
                 await this.loadPhotosData();
             }
         },
@@ -285,9 +473,7 @@ window.createCoreSlice = function () {
                 const res = await fetch('/api/me');
                 if (res.ok) {
                     const data = await res.json();
-                    this.currentUser = data.username;
-                    this.canUpload = !!data.can_upload;
-                    this.canDelete = !!data.can_delete;
+                    this.applyUserPayload(data);
                 } else {
                     this.handleUnauthorized();
                 }
@@ -312,9 +498,7 @@ window.createCoreSlice = function () {
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(data.detail || 'Ошибка входа');
-                this.currentUser = data.username;
-                this.canUpload = !!data.can_upload;
-                this.canDelete = !!data.can_delete;
+                this.applyUserPayload(data);
                 this.loginPassword = '';
                 await this.loadCatalogData();
             } catch (e) {
@@ -405,14 +589,16 @@ window.createCoreSlice = function () {
         },
 
         focusSearch() {
-            if (this.activeTab === 'decoder') {
+            if (this.activeTab === 'decoder' && this.can('tab.decoder')) {
                 this.focusDecoderInput();
                 return;
             }
-            const ref = this.activeTab === 'catalog' ? this.$refs.catalogSearch : this.$refs.photoSearch;
-            if (ref) {
-                ref.focus();
-                if (typeof ref.select === 'function') ref.select();
+            if (this.activeTab === 'catalog' && this.can('tab.catalog') && this.$refs.catalogSearch) {
+                this.$refs.catalogSearch.focus();
+                if (typeof this.$refs.catalogSearch.select === 'function') this.$refs.catalogSearch.select();
+            } else if (this.activeTab === 'photos' && this.can('tab.photos') && this.$refs.photoSearch) {
+                this.$refs.photoSearch.focus();
+                if (typeof this.$refs.photoSearch.select === 'function') this.$refs.photoSearch.select();
             }
         },
 

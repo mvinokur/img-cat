@@ -803,3 +803,62 @@ html[data-tab="catalog"] .toast-dot { background: var(--pdf-accent); }
     background: var(--photo-bg);
     border-color: var(--photo-accent);
 }
+
+/* ==================== СКРЫТИЕ ВЕРХНЕГО БЛОКА БЕЗ МИГАНИЯ ==================== */
+html[data-hide-top="1"] [data-block="top-panel"] {
+    display: none;
+}
+
+/* ==================== КОМПАКТНЫЙ ПОИСК И КНОПКИ САЙДБАРА ==================== */
+.search-join-input {
+    position: relative;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+.search-join-input:focus {
+    z-index: 10;
+}
+.search-join-btn {
+    margin-left: -1px;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    position: relative;
+}
+.search-join-btn:hover:not(:disabled) {
+    z-index: 5;
+}
+.btn-sidebar {
+    width: 100%;
+    justify-content: flex-start;
+}
+
+/* ==================== ТУМБЛЕР (SETTINGS) ==================== */
+.toggle-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 44px;
+    height: 24px;
+    padding: 2px;
+    border-radius: 9999px;
+    background: var(--surface);
+    border: 1.5px solid var(--border-strong);
+    cursor: pointer;
+    transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+.toggle-switch.is-on {
+    background: var(--photo-btn);
+    border-color: var(--photo-btn);
+}
+.toggle-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 9999px;
+    background: var(--ink-3);
+    transform: translateX(0);
+    transition: transform 0.18s ease, background-color 0.18s ease;
+}
+.toggle-switch.is-on .toggle-thumb {
+    background: #ffffff;
+    transform: translateX(20px);
+}

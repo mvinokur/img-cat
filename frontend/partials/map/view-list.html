@@ -43,7 +43,7 @@
                                         <span x-text="cat.series"></span>
                                         <span class="text-[11.5px] font-normal text-muted" x-text="formatPagesShort(cat.page_count)"></span>
                                     </button>
-                                    <button type="button" @click.stop="toggleCatalogInCart(cat)" :title="isCatalogInCart(cat.id) ? 'Убрать из корзины PDF' : 'Добавить в корзину PDF'" class="map-chip-sep px-2 py-1.5 text-muted hover-text-pdf cursor-pointer">
+                                    <button x-show="can('catalog.download')" type="button" @click.stop="toggleCatalogInCart(cat)" :title="isCatalogInCart(cat.id) ? 'Убрать из корзины PDF' : 'Добавить в корзину PDF'" class="map-chip-sep px-2 py-1.5 text-muted hover-text-pdf cursor-pointer">
                                         <svg x-show="isCatalogInCart(cat.id)" class="ico"><use href="#i-check"/></svg>
                                         <svg x-show="!isCatalogInCart(cat.id)" class="ico"><use href="#i-plus"/></svg>
                                     </button>

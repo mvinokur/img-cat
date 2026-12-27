@@ -1,4 +1,4 @@
-<div data-block="tab-decoder" x-show="activeTab === 'decoder'" x-cloak class="dec-page">
+<div data-block="tab-decoder" x-show="activeTab === 'decoder' && can('tab.decoder')" x-cloak class="dec-page">
     <!-- Фоновый поток (кастомные эмодзи + фразы из /mnt/.../decoder-emoji/) -->
     <div x-show="decoderEmojis.length > 0" class="dec-emoji-layer" :class="decoderHasInput ? 'is-hidden' : ''" aria-hidden="true">
         <template x-for="emo in decoderEmojis" :key="emo.id">
@@ -341,7 +341,7 @@
                                 </div>
                                 <button
                                     type="button"
-                                    x-show="lh.catalog_pdf_id"
+                                    x-show="lh.catalog_pdf_id && can('tab.catalog')"
                                     @click="openDecoderPdf(lh.catalog_pdf_id)"
                                     class="btn-primary-pdf px-3 py-1.5 rounded-xl text-xs font-semibold"
                                 >
@@ -417,7 +417,7 @@
                             </button>
                             <button
                                 type="button"
-                                x-show="decoderResult.match.catalog_pdf_id"
+                                x-show="decoderResult.match.catalog_pdf_id && can('tab.catalog')"
                                 @click="openDecoderPdf(decoderResult.match.catalog_pdf_id)"
                                 class="btn-primary-pdf px-3.5 py-2 rounded-xl text-xs font-semibold"
                             >
@@ -601,7 +601,7 @@
                                 </div>
                                 <button
                                     type="button"
-                                    x-show="decoderResult.partial.catalog_pdf_id"
+                                    x-show="decoderResult.partial.catalog_pdf_id && can('tab.catalog')"
                                     @click="openDecoderPdf(decoderResult.partial.catalog_pdf_id)"
                                     class="btn px-3 py-1.5 rounded-xl text-xs font-semibold"
                                 >

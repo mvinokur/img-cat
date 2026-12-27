@@ -17,6 +17,10 @@
                 var raw = localStorage.getItem('ui_theme') || 'light';
                 var theme = (raw === 'dark' || raw === 'obsidian' || raw === 'aurora' || raw === 'graphite') ? 'dark' : 'light';
                 document.documentElement.dataset.theme = theme;
+
+                if (localStorage.getItem('hide_top_panel') === 'true') {
+                    document.documentElement.dataset.hideTop = '1';
+                }
             } catch (e) {}
         })();
     </script>
@@ -57,6 +61,15 @@
         <div class="min-h-screen flex flex-col">
             <!-- @include partials/header.html -->
             <!-- @include partials/top-panel.html -->
+            <div x-show="hasNoAllowedTabs" x-cloak class="flex-1 flex items-center justify-center p-6">
+                <div class="panel rounded-2xl max-w-md w-full p-8 text-center space-y-3">
+                    <div class="brand-mark w-12 h-12 rounded-2xl mx-auto flex items-center justify-center">
+                        <svg class="ico ico-lg"><use href="#i-lock"/></svg>
+                    </div>
+                    <h2 class="text-lg font-bold text-main">Нет доступных разделов</h2>
+                    <p class="text-sm text-muted leading-relaxed">У аккаунта <span class="font-mono font-semibold text-main" x-text="currentUser"></span> пока не включена ни одна вкладка. Обратитесь к администратору.</p>
+                </div>
+            </div>
             <!-- @include partials/tab-photos.html -->
             <!-- @include partials/tab-catalog.html -->
             <!-- @include partials/tab-decoder.html -->
@@ -66,6 +79,7 @@
     <!-- @include partials/modals-photo.html -->
     <!-- @include partials/modals-catalog.html -->
     <!-- @include partials/catalog-map.html -->
+    <!-- @include partials/modals-settings.html -->
     <!-- @include partials/overlays.html -->
 
 </body>

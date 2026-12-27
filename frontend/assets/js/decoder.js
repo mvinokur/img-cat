@@ -118,12 +118,18 @@ window.createDecoderSlice = function () {
 
         // ---- Жизненный цикл и сброс ----
         async loadDecoderData() {
+            if (!this.can('tab.decoder')) return;
             this._decoderLoaded = true;
             this._startHintRotation();
             try {
                 const metaRes = await fetch('/api/decoder/meta');
                 if (metaRes.status === 401) {
                     this.handleUnauthorized();
+                    return;
+                }
+                if (metaRes.status === 403) {
+                    const err = await metaRes.json().catch(() => ({}));
+                    this.handleForbidden(err.detail);
                     return;
                 }
                 if (metaRes.ok) {
@@ -502,6 +508,7 @@ window.createDecoderSlice = function () {
             try {
                 const res = await fetch('/api/decoder/suggest?q=' + encodeURIComponent(raw));
                 if (res.status === 401) { this.handleUnauthorized(); return; }
+                if (res.status === 403) return;
                 if (!res.ok) return;
                 const data = await res.json();
                 if (seq !== this._decoderSuggestSeq || this.decoderLocked) return;
@@ -604,6 +611,13 @@ window.createDecoderSlice = function () {
                 const res = await fetch('/api/decoder/decode?' + params.toString());
                 if (res.status === 401) { this.handleUnauthorized(); return; }
                 const data = await res.json().catch(() => ({}));
+                if (res.status === 403) {
+                    this.handleForbidden(data.detail);
+                    this.decoderError = data.detail || 'Нет доступа к декодеру';
+                    this.decoderLocked = true;
+                    this.decoderStatus = 'invalid';
+                    return;
+                }
                 if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
                 if (seq !== this._decoderDecodeSeq) return;
                 if (data.available === false) {

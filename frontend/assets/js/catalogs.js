@@ -73,14 +73,16 @@ window.createCatalogsSlice = function () {
         },
 
         async loadPdfCatalogData() {
+            if (!this.can('tab.catalog')) return;
             this._catalogsLoaded = true;
-            await Promise.all([
+            const tasks = [
                 this.fetchCatalogSections(),
                 this.fetchCatalogs(),
                 this.fetchRecentCatalogs(),
-                this.fetchActivityLog(),
-                this.validateCatalogCart()
-            ]);
+                this.fetchActivityLog()
+            ];
+            if (this.can('catalog.download')) tasks.push(this.validateCatalogCart());
+            await Promise.all(tasks);
         },
 
         toggleCatalogSidebar() {
@@ -134,6 +136,11 @@ window.createCatalogsSlice = function () {
                 });
                 const res = await fetch('/api/catalogs?' + params.toString());
                 if (res.status === 401) { this.handleUnauthorized(); return; }
+                if (res.status === 403) {
+                    const err = await res.json().catch(() => ({}));
+                    this.handleForbidden(err.detail);
+                    return;
+                }
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 const data = await res.json();
                 this.catalogItems = data.items || [];
@@ -189,8 +196,9 @@ window.createCatalogsSlice = function () {
         },
 
         setCatalogSort(mode) {
-            if (this.catalogSort === mode) return;
-            this.catalogSort = mode;
+            const safeMode = mode === 'mtime' ? 'mtime' : 'name';
+            if (this.catalogSort === safeMode) return;
+            this.catalogSort = safeMode;
             this.catalogPage = 1;
             this.fetchCatalogs();
         },
@@ -216,6 +224,11 @@ window.createCatalogsSlice = function () {
             try {
                 const res = await fetch(`/api/catalogs/${catalogId}`);
                 if (res.status === 401) { this.handleUnauthorized(); return; }
+                if (res.status === 403) {
+                    const err = await res.json().catch(() => ({}));
+                    this.handleForbidden(err.detail);
+                    return;
+                }
                 if (!res.ok) throw new Error('PDF-каталог не найден');
                 const cat = await res.json();
                 this.openCatalogPreview(cat);
@@ -230,18 +243,30 @@ window.createCatalogsSlice = function () {
                 const res = await fetch('/api/catalogs/sync', { method: 'POST' });
                 if (res.status === 401) { this.handleUnauthorized(); return; }
                 const data = await res.json().catch(() => ({}));
+                if (res.status === 403) {
+                    this.handleForbidden(data.detail);
+                    return;
+                }
                 if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+                if (this.settingsModalOpen && typeof this.closeSettingsModal === 'function') {
+                    this.closeSettingsModal();
+                }
                 this.catalogSyncReport = data;
                 if (data.full_catalog) this.fullCatalog = data.full_catalog;
-                const tasks = [
-                    this.fetchCatalogSections(),
-                    this.fetchCatalogs(),
-                    this.fetchRecentCatalogs(),
-                    this.fetchActivityLog(),
-                    this.validateCatalogCart()
-                ];
+                const tasks = [];
+                if (this.can('tab.catalog') && (this._catalogsLoaded || this.activeTab === 'catalog')) {
+                    tasks.push(
+                        this.fetchCatalogSections(),
+                        this.fetchCatalogs(),
+                        this.fetchRecentCatalogs()
+                    );
+                    if (this.can('catalog.download')) tasks.push(this.validateCatalogCart());
+                }
+                if (this.can('tab.photos') || this.can('tab.catalog')) {
+                    tasks.push(this.fetchActivityLog());
+                }
                 if (this.catalogMapOpen) tasks.push(this.fetchCatalogMap());
-                await Promise.all(tasks);
+                if (tasks.length) await Promise.all(tasks);
             } catch (e) {
                 alert('Ошибка синхронизации PDF: ' + e.message);
             } finally {
@@ -260,6 +285,12 @@ window.createCatalogsSlice = function () {
             try {
                 const res = await fetch(`/api/catalogs/${target.id}`, { method: 'DELETE' });
                 if (res.status === 401) { this.handleUnauthorized(); return; }
+                if (res.status === 403) {
+                    const err = await res.json().catch(() => ({}));
+                    this.catalogToDelete = null;
+                    this.handleForbidden(err.detail);
+                    return;
+                }
                 if (!res.ok) {
                     const err = await res.json().catch(() => ({}));
                     throw new Error(err.detail || 'Ошибка удаления PDF');
@@ -485,6 +516,10 @@ window.createCatalogsSlice = function () {
         },
 
         async downloadCatalogCart() {
+            if (!this.can('catalog.download')) {
+                this.handleForbidden('Нет прав на скачивание PDF-каталогов');
+                return;
+            }
             this.catalogExporting = true;
             try {
                 const check = await fetch('/api/me');

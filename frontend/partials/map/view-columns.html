@@ -74,7 +74,7 @@
             <span class="truncate" x-text="selectedFinderGroup ? ('3. Серии (' + selectedFinderGroup.items.length + ')') : '3. Серии'"></span>
             <button
                 type="button"
-                x-show="selectedFinderGroup && selectedFinderGroup.items.length > 1"
+                x-show="can('catalog.download') && selectedFinderGroup && selectedFinderGroup.items.length > 1"
                 @click="toggleGroupInCart(selectedFinderGroup)"
                 :class="isGroupAllInCart(selectedFinderGroup) ? 'pill-emerald' : 'btn'"
                 class="map-finder-head-btn"
@@ -106,7 +106,7 @@
                         </div>
                         <div class="flex items-center gap-2">
                             <button type="button" @click="openCatalogPreview(cat)" class="btn-primary-pdf flex-1 py-2 px-3 rounded-xl text-[13px] font-semibold">Открыть</button>
-                            <button type="button" @click="toggleCatalogInCart(cat)" :class="isCatalogInCart(cat.id) ? 'pill-emerald' : 'btn'" class="py-2 px-3 rounded-xl text-[13px] font-semibold cursor-pointer" :title="isCatalogInCart(cat.id) ? 'Убрать из корзины PDF' : 'Добавить в корзину PDF'">
+                            <button x-show="can('catalog.download')" type="button" @click="toggleCatalogInCart(cat)" :class="isCatalogInCart(cat.id) ? 'pill-emerald' : 'btn'" class="py-2 px-3 rounded-xl text-[13px] font-semibold cursor-pointer" :title="isCatalogInCart(cat.id) ? 'Убрать из корзины PDF' : 'Добавить в корзину PDF'">
                                 <svg x-show="isCatalogInCart(cat.id)" class="ico"><use href="#i-check"/></svg>
                                 <svg x-show="!isCatalogInCart(cat.id)" class="ico"><use href="#i-plus"/></svg>
                             </button>

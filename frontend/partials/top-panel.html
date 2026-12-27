@@ -1,4 +1,4 @@
-<div data-block="top-panel" x-show="activeTab !== 'decoder'" class="w-full px-3 lg:px-5 pt-3 pb-2.5">
+<div data-block="top-panel" x-show="(activeTab === 'photos' || activeTab === 'catalog') && !hideTopPanel" x-cloak class="w-full px-3 lg:px-5 pt-3 pb-2.5">
     <section class="panel rounded-2xl overflow-hidden">
         <div class="px-3 py-2 flex flex-wrap items-center justify-between gap-2" :class="topPanelMode !== 'hidden' ? 'border-b border-line' : ''">
             <div class="seg-rail inline-flex rounded-xl p-0.5 text-xs font-medium">
@@ -153,9 +153,9 @@
         <div x-show="topPanelMode === 'log'" class="px-3.5 py-3 space-y-2.5">
             <div class="flex items-center justify-between gap-2 pb-2 border-b border-line">
                 <div class="seg-rail inline-flex rounded-lg p-0.5 text-[11px] font-medium">
-                    <button type="button" @click="setJournalFilter('photo')" :class="journalFilter === 'photo' ? 'seg-active-photo' : 'seg-idle'" class="px-2.5 py-0.5 rounded-md cursor-pointer">Фото</button>
-                    <button type="button" @click="setJournalFilter('catalog')" :class="journalFilter === 'catalog' ? 'seg-active-pdf' : 'seg-idle'" class="px-2.5 py-0.5 rounded-md cursor-pointer">Каталоги</button>
-                    <button type="button" @click="setJournalFilter('all')" :class="journalFilter === 'all' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-0.5 rounded-md cursor-pointer">Все</button>
+                    <button type="button" x-show="can('tab.photos')" @click="setJournalFilter('photo')" :class="journalFilter === 'photo' ? 'seg-active-photo' : 'seg-idle'" class="px-2.5 py-0.5 rounded-md cursor-pointer">Фото</button>
+                    <button type="button" x-show="can('tab.catalog')" @click="setJournalFilter('catalog')" :class="journalFilter === 'catalog' ? 'seg-active-pdf' : 'seg-idle'" class="px-2.5 py-0.5 rounded-md cursor-pointer">Каталоги</button>
+                    <button type="button" x-show="can('tab.photos') && can('tab.catalog')" @click="setJournalFilter('all')" :class="journalFilter === 'all' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-0.5 rounded-md cursor-pointer">Все</button>
                 </div>
                 <span class="text-[11px] font-mono text-muted" x-text="'Показано: ' + activityLog.length"></span>
             </div>

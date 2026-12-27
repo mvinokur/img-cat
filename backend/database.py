@@ -1,6 +1,11 @@
 import sqlite3
 import time
 from config import DB_PATH
+from permissions import (
+    compute_legacy_flags,
+    filter_valid_permissions,
+    migrate_legacy_user_permissions,
+)
 
 
 def get_db():
@@ -16,24 +21,107 @@ def _table_columns(cur: sqlite3.Cursor, table_name: str) -> set[str]:
     return {row["name"] for row in cur.fetchall()}
 
 
+def get_user_permissions(cur: sqlite3.Cursor, user_id: int) -> list[str]:
+    rows = cur.execute(
+        "SELECT perm_key FROM user_permissions WHERE user_id = ? ORDER BY perm_key ASC",
+        (user_id,),
+    ).fetchall()
+    return [r["perm_key"] for r in rows]
+
+
+def set_user_permissions(cur: sqlite3.Cursor, user_id: int, perms) -> list[str]:
+    """Полностью заменяет набор прав пользователя и синхронизирует legacy-поля users."""
+    clean_perms = filter_valid_permissions(perms)
+    cur.execute("DELETE FROM user_permissions WHERE user_id = ?", (user_id,))
+    if clean_perms:
+        cur.executemany(
+            "INSERT INTO user_permissions (user_id, perm_key) VALUES (?, ?)",
+            [(user_id, key) for key in clean_perms],
+        )
+    can_upload, can_delete = compute_legacy_flags(clean_perms)
+    cur.execute(
+        """
+        UPDATE users
+        SET can_upload = ?, can_delete = ?, permissions_migrated = 1
+        WHERE id = ?
+        """,
+        (can_upload, can_delete, user_id),
+    )
+    return clean_perms
+
+
 def ensure_users_table(conn: sqlite3.Connection) -> None:
     cur = conn.cursor()
     cur.execute("""
     CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT UNIQUE NOT NULL,
+        display_name TEXT NOT NULL DEFAULT '',
         password_hash TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1,
         created_at REAL NOT NULL,
+        last_login_at REAL,
+        token_version INTEGER NOT NULL DEFAULT 0,
+        is_designer INTEGER NOT NULL DEFAULT 0,
+        is_superadmin INTEGER NOT NULL DEFAULT 0,
+        permissions_migrated INTEGER NOT NULL DEFAULT 0,
         can_upload INTEGER NOT NULL DEFAULT 0,
         can_delete INTEGER NOT NULL DEFAULT 0
     )
     """)
+
     cols = _table_columns(cur, "users")
-    if "can_upload" not in cols:
-        cur.execute("ALTER TABLE users ADD COLUMN can_upload INTEGER NOT NULL DEFAULT 0")
-    if "can_delete" not in cols:
-        cur.execute("ALTER TABLE users ADD COLUMN can_delete INTEGER NOT NULL DEFAULT 0")
+    migrations = [
+        ("display_name", "ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''"),
+        ("last_login_at", "ALTER TABLE users ADD COLUMN last_login_at REAL"),
+        ("token_version", "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"),
+        ("is_designer", "ALTER TABLE users ADD COLUMN is_designer INTEGER NOT NULL DEFAULT 0"),
+        ("is_superadmin", "ALTER TABLE users ADD COLUMN is_superadmin INTEGER NOT NULL DEFAULT 0"),
+        ("permissions_migrated", "ALTER TABLE users ADD COLUMN permissions_migrated INTEGER NOT NULL DEFAULT 0"),
+        ("can_upload", "ALTER TABLE users ADD COLUMN can_upload INTEGER NOT NULL DEFAULT 0"),
+        ("can_delete", "ALTER TABLE users ADD COLUMN can_delete INTEGER NOT NULL DEFAULT 0"),
+    ]
+    for col_name, sql in migrations:
+        if col_name not in cols:
+            cur.execute(sql)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS user_permissions (
+        user_id INTEGER NOT NULL,
+        perm_key TEXT NOT NULL,
+        PRIMARY KEY (user_id, perm_key),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+    """)
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_user_permissions_key ON user_permissions(perm_key)"
+    )
+
+    # Уникальный индекс по LOWER(username) — ставим только если нет старых дублей по регистру
+    dup_row = cur.execute(
+        "SELECT LOWER(username) AS uname, COUNT(*) AS cnt FROM users GROUP BY LOWER(username) HAVING cnt > 1 LIMIT 1"
+    ).fetchone()
+    if not dup_row:
+        cur.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users(LOWER(username))"
+        )
+
+    # Разовая миграция прав со старых колонок can_upload / can_delete
+    pending_users = cur.execute(
+        """
+        SELECT id, can_upload, can_delete
+        FROM users
+        WHERE permissions_migrated = 0
+        """
+    ).fetchall()
+    for row in pending_users:
+        migrated = migrate_legacy_user_permissions(row["can_upload"], row["can_delete"])
+        cur.executemany(
+            "INSERT OR IGNORE INTO user_permissions (user_id, perm_key) VALUES (?, ?)",
+            [(row["id"], key) for key in migrated],
+        )
+        cur.execute("UPDATE users SET permissions_migrated = 1 WHERE id = ?", (row["id"],))
+
     conn.commit()
 
 

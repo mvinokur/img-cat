@@ -20,10 +20,12 @@ from pydantic import BaseModel
 
 from auth import (
     authenticate_user,
+    change_own_password,
     clear_session_cookie,
     get_current_user,
-    require_delete,
-    require_upload,
+    require_any_perm,
+    require_perm,
+    serialize_user_for_client,
     set_session_cookie,
 )
 from catalogs import (
@@ -292,7 +294,7 @@ def get_products(
     sort: str = "sku",
     page: int = 1,
     limit: int = 48,
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(require_perm("tab.photos")),
 ):
     page = max(1, page)
     limit = max(1, min(limit, 200))
@@ -398,7 +400,7 @@ def get_products(
 
 
 @app.get("/api/products/{product_id}")
-def get_single_product(product_id: int, _: dict = Depends(get_current_user)):
+def get_single_product(product_id: int, _: dict = Depends(require_perm("tab.photos"))):
     conn = get_db()
     try:
         prod = _fetch_single_product(conn.cursor(), product_id)
@@ -417,7 +419,7 @@ class RenameRequest(BaseModel):
 def rename_product_series(
     product_id: int,
     req: RenameRequest,
-    user: dict = Depends(require_upload),
+    user: dict = Depends(require_perm("photos.upload")),
 ):
     meta = parse_sku_metadata(req.new_sku)
     if not meta:
@@ -579,7 +581,7 @@ class ReorderRequest(BaseModel):
 def reorder_product_angles(
     product_id: int,
     req: ReorderRequest,
-    user: dict = Depends(require_upload),
+    user: dict = Depends(require_perm("photos.upload")),
 ):
     conn = get_db()
     try:
@@ -619,7 +621,7 @@ def reorder_product_angles(
 @app.delete("/api/products/{product_id}")
 def delete_product_series(
     product_id: int,
-    user: dict = Depends(require_delete),
+    user: dict = Depends(require_perm("photos.delete")),
 ):
     conn = get_db()
     try:
@@ -667,7 +669,7 @@ def delete_product_series(
 @app.delete("/api/angles/{angle_id}")
 def delete_single_angle(
     angle_id: int,
-    user: dict = Depends(require_delete),
+    user: dict = Depends(require_perm("photos.delete")),
 ):
     conn = get_db()
     try:
@@ -754,15 +756,34 @@ def delete_single_angle(
 def get_activity_log(
     limit: int = 150,
     entity_type: str = "all",
-    _: dict = Depends(get_current_user),
+    user: dict = Depends(require_any_perm("tab.photos", "tab.catalog")),
 ):
     safe_limit = max(1, min(limit, 150))
+    perms = set(user.get("permissions") or ())
+    can_photos = "tab.photos" in perms
+    can_catalog = "tab.catalog" in perms
+
     et = entity_type if entity_type in ("photo", "catalog") else "all"
+    if et == "photo" and not can_photos:
+        raise HTTPException(status_code=403, detail="Нет прав на просмотр журнала фото")
+    if et == "catalog" and not can_catalog:
+        raise HTTPException(status_code=403, detail="Нет прав на просмотр журнала каталогов")
+
     conn = get_db()
     try:
         cur = conn.cursor()
-        where_sql = "WHERE l.entity_type = ?" if et != "all" else ""
-        params = (et, safe_limit) if et != "all" else (safe_limit,)
+        if et != "all":
+            where_sql = "WHERE l.entity_type = ?"
+            params = (et, safe_limit)
+        elif can_photos and not can_catalog:
+            where_sql = "WHERE l.entity_type = 'photo'"
+            params = (safe_limit,)
+        elif can_catalog and not can_photos:
+            where_sql = "WHERE l.entity_type = 'catalog'"
+            params = (safe_limit,)
+        else:
+            where_sql = ""
+            params = (safe_limit,)
         cur.execute(
             f"""
             SELECT
@@ -786,7 +807,7 @@ def get_activity_log(
 
 
 @app.get("/api/recent-media")
-def get_recent_media(limit: int = 50, _: dict = Depends(get_current_user)):
+def get_recent_media(limit: int = 50, _: dict = Depends(require_perm("tab.photos"))):
     """Возвращает последние добавленные товары строго по created_at (без учёта правок/обновлений)."""
     safe_limit = max(1, min(limit, 100))
     conn = get_db()
@@ -838,7 +859,7 @@ def get_recent_media(limit: int = 50, _: dict = Depends(get_current_user)):
 
 # --- API Дерева категорий и словаря ---
 @app.get("/api/categories")
-def get_categories(_: dict = Depends(get_current_user)):
+def get_categories(_: dict = Depends(require_any_perm("tab.photos", "photos.upload"))):
     conn = get_db()
     try:
         cur = conn.cursor()
@@ -915,7 +936,7 @@ class DictItem(BaseModel):
 
 
 @app.post("/api/dictionary")
-def update_dictionary(item: DictItem, _: dict = Depends(require_upload)):
+def update_dictionary(item: DictItem, _: dict = Depends(require_perm("photos.upload"))):
     prefix_clean = item.prefix.strip().upper()
     if not prefix_clean:
         raise HTTPException(status_code=400, detail="Пустой префикс")
@@ -999,7 +1020,7 @@ def process_saved_temp_file(
 async def upload_files(
     files: List[UploadFile] = File(...),
     mtimes: str = Form("[]"),
-    user: dict = Depends(require_upload),
+    user: dict = Depends(require_perm("photos.upload")),
 ):
     report = {"uploaded": [], "outdated": [], "rejected": []}
     try:
@@ -1043,7 +1064,7 @@ class CartValidateRequest(BaseModel):
 
 
 @app.post("/api/cart/validate")
-def validate_cart(req: CartValidateRequest, _: dict = Depends(get_current_user)):
+def validate_cart(req: CartValidateRequest, _: dict = Depends(require_perm("tab.photos"))):
     if not req.angle_ids:
         return {"items": []}
     unique_ids = list(dict.fromkeys(req.angle_ids))
@@ -1147,7 +1168,7 @@ def _build_export_response(angle_ids: List[int], format_choice: str, group_by_sk
 
 
 @app.post("/api/export")
-def export_cart(req: ExportRequest, _: dict = Depends(get_current_user)):
+def export_cart(req: ExportRequest, _: dict = Depends(require_perm("photos.download"))):
     return _build_export_response(req.angle_ids, req.format_choice, req.group_by_sku)
 
 
@@ -1156,7 +1177,7 @@ def export_cart_form(
     angle_ids: str = Form("[]"),
     format_choice: str = Form("both"),
     group_by_sku: str = Form("true"),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(require_perm("photos.download")),
 ):
     try:
         ids = [int(x) for x in json.loads(angle_ids)]
@@ -1168,7 +1189,7 @@ def export_cart_form(
 
 # --- API PDF-каталогов ---
 @app.get("/api/catalogs/sections")
-async def get_catalog_sections(_: dict = Depends(get_current_user)):
+async def get_catalog_sections(_: dict = Depends(require_perm("tab.catalog"))):
     await run_in_threadpool(sync_catalogs, "auto", False)
     conn = get_db()
     try:
@@ -1217,7 +1238,7 @@ async def get_catalog_sections(_: dict = Depends(get_current_user)):
 
 
 @app.get("/api/catalogs/recent")
-async def get_recent_catalogs(limit: int = 50, _: dict = Depends(get_current_user)):
+async def get_recent_catalogs(limit: int = 50, _: dict = Depends(require_perm("tab.catalog"))):
     await run_in_threadpool(sync_catalogs, "auto", False)
     safe_limit = max(1, min(limit, 100))
     conn = get_db()
@@ -1244,7 +1265,7 @@ async def list_catalogs(
     sort: str = "name",
     page: int = 1,
     limit: int = 48,
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(require_perm("tab.catalog")),
 ):
     await run_in_threadpool(sync_catalogs, "auto", False)
     page = max(1, page)
@@ -1301,13 +1322,13 @@ async def list_catalogs(
 
 
 @app.post("/api/catalogs/sync")
-async def trigger_catalog_sync(user: dict = Depends(require_upload)):
+async def trigger_catalog_sync(user: dict = Depends(require_perm("catalog.upload"))):
     report = await run_in_threadpool(sync_catalogs, user["username"], True)
     return report
 
 
 @app.get("/api/catalogs/map")
-async def get_catalog_map(_: dict = Depends(get_current_user)):
+async def get_catalog_map(_: dict = Depends(require_perm("tab.catalog"))):
     await run_in_threadpool(sync_catalogs, "auto", False)
     conn = get_db()
     try:
@@ -1380,12 +1401,12 @@ async def get_catalog_map(_: dict = Depends(get_current_user)):
 
 
 @app.get("/api/catalogs/full")
-async def get_full_catalog_info(_: dict = Depends(get_current_user)):
+async def get_full_catalog_info(_: dict = Depends(require_perm("tab.catalog"))):
     return await run_in_threadpool(sync_full_catalog, "auto", False)
 
 
 @app.get("/api/catalogs/{catalog_id}")
-def get_single_catalog(catalog_id: int, _: dict = Depends(get_current_user)):
+def get_single_catalog(catalog_id: int, _: dict = Depends(require_perm("tab.catalog"))):
     conn = get_db()
     try:
         cur = conn.cursor()
@@ -1399,7 +1420,7 @@ def get_single_catalog(catalog_id: int, _: dict = Depends(get_current_user)):
 
 
 @app.delete("/api/catalogs/{catalog_id}")
-def delete_catalog_pdf(catalog_id: int, user: dict = Depends(require_delete)):
+def delete_catalog_pdf(catalog_id: int, user: dict = Depends(require_perm("catalog.delete"))):
     conn = get_db()
     try:
         cur = conn.cursor()
@@ -1438,7 +1459,7 @@ class CatalogCartValidateRequest(BaseModel):
 
 
 @app.post("/api/catalogs/cart/validate")
-def validate_catalog_cart(req: CatalogCartValidateRequest, _: dict = Depends(get_current_user)):
+def validate_catalog_cart(req: CatalogCartValidateRequest, _: dict = Depends(require_perm("tab.catalog"))):
     if not req.catalog_ids:
         return {"items": []}
     unique_ids = list(dict.fromkeys(req.catalog_ids))
@@ -1470,7 +1491,7 @@ def validate_catalog_cart(req: CatalogCartValidateRequest, _: dict = Depends(get
 def export_catalogs_zip(
     catalog_ids: str = Form("[]"),
     group_by_section: str = Form("true"),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(require_perm("catalog.download")),
 ):
     try:
         ids = [int(x) for x in json.loads(catalog_ids)]
@@ -1536,18 +1557,18 @@ class LoginPayload(BaseModel):
     password: str
 
 
+class PasswordChangePayload(BaseModel):
+    current_password: str
+    new_password: str
+
+
 @app.post("/api/login")
 def api_login(payload: LoginPayload, response: Response):
     user = authenticate_user(payload.username, payload.password)
     if not user:
         raise HTTPException(status_code=401, detail="Неверный логин или пароль")
-    set_session_cookie(response, user["username"])
-    return {
-        "status": "ok",
-        "username": user["username"],
-        "can_upload": user["can_upload"],
-        "can_delete": user["can_delete"],
-    }
+    set_session_cookie(response, user["username"], user["token_version"])
+    return {"status": "ok", **serialize_user_for_client(user)}
 
 
 @app.post("/api/logout")
@@ -1558,9 +1579,19 @@ def api_logout(response: Response):
 
 @app.get("/api/me")
 def api_me(user: dict = Depends(get_current_user)):
-    return {
-        "authenticated": True,
-        "username": user["username"],
-        "can_upload": user["can_upload"],
-        "can_delete": user["can_delete"],
-    }
+    return {"authenticated": True, **serialize_user_for_client(user)}
+
+
+@app.post("/api/me/password")
+def api_change_own_password(
+    payload: PasswordChangePayload,
+    response: Response,
+    user: dict = Depends(get_current_user),
+):
+    updated = change_own_password(
+        user["id"],
+        payload.current_password,
+        payload.new_password,
+    )
+    set_session_cookie(response, updated["username"], updated["token_version"])
+    return {"status": "ok", "message": "Пароль обновлён. Остальные сессии завершены."}
