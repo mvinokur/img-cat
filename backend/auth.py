@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException, Request, Response, status
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from config import DB_PATH
 from database import get_db, get_user_permissions
-from permissions import permission_label
+from permissions import ALL_PERMISSIONS, permission_label
 
 COOKIE_NAME = "catalog_session"
 MAX_AGE_SECONDS = 60 * 60 * 24 * 30  # 30 дней
@@ -51,7 +51,8 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def _user_dict_from_row(cur, row) -> dict:
-    perms = get_user_permissions(cur, row["id"])
+    is_super = bool(row["is_superadmin"])
+    perms = sorted(ALL_PERMISSIONS) if is_super else get_user_permissions(cur, row["id"])
     perm_set = set(perms)
     return {
         "id": row["id"],
@@ -59,12 +60,12 @@ def _user_dict_from_row(cur, row) -> dict:
         "display_name": row["display_name"] or "",
         "is_active": bool(row["is_active"]),
         "is_designer": bool(row["is_designer"]),
-        "is_superadmin": bool(row["is_superadmin"]),
+        "is_superadmin": is_super,
         "token_version": int(row["token_version"] or 0),
         "last_login_at": row["last_login_at"],
         "permissions": perms,
-        "can_upload": "photos.upload" in perm_set,
-        "can_delete": "photos.delete" in perm_set,
+        "can_upload": is_super or ("photos.upload" in perm_set),
+        "can_delete": is_super or ("photos.delete" in perm_set),
     }
 
 
@@ -222,6 +223,8 @@ def get_current_user(request: Request) -> dict:
 
 
 def has_permission(user: dict, perm_key: str) -> bool:
+    if bool(user.get("is_superadmin")):
+        return True
     return perm_key in (user.get("permissions") or ())
 
 
@@ -240,6 +243,8 @@ def require_perm(perm_key: str):
 def require_any_perm(*perm_keys: str):
     """Фабрика FastAPI-зависимости: достаточно хотя бы одного права из списка."""
     def _dep(user: dict = Depends(get_current_user)) -> dict:
+        if bool(user.get("is_superadmin")):
+            return user
         perms = set(user.get("permissions") or ())
         if not any(k in perms for k in perm_keys):
             raise HTTPException(

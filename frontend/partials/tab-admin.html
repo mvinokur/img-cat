@@ -1,0 +1,410 @@
+<div data-block="tab-admin" x-show="activeTab === 'admin' && can('tab.admin')" x-cloak class="flex-1 flex flex-col">
+    <!-- Фиксированный тулбар Админки -->
+    <div class="sticky top-[74px] z-20 mx-3 lg:mx-5 mt-3">
+        <div class="dock rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <div class="seg-rail inline-flex rounded-xl p-0.5 text-xs font-medium">
+                    <button
+                        type="button"
+                        @click="setAdminSection('users')"
+                        :class="adminSection === 'users' ? 'seg-active-admin' : 'seg-idle'"
+                        class="px-3 py-1 rounded-[9px] flex items-center gap-1.5 cursor-pointer"
+                    >
+                        <svg class="ico ico-sm"><use href="#i-users"/></svg>
+                        <span>Пользователи</span>
+                        <span x-show="adminStats.total > 0" class="font-mono text-[10px] surface-sub text-main px-1.5 py-0.5 rounded leading-none" x-text="adminStats.total"></span>
+                    </button>
+                    <button
+                        type="button"
+                        @click="setAdminSection('tools')"
+                        :class="adminSection === 'tools' ? 'seg-active-admin' : 'seg-idle'"
+                        class="px-3 py-1 rounded-[9px] flex items-center gap-1.5 cursor-pointer"
+                    >
+                        <svg class="ico ico-sm"><use href="#i-server"/></svg>
+                        <span>Инструменты</span>
+                    </button>
+                    <button
+                        type="button"
+                        @click="setAdminSection('audit')"
+                        :class="adminSection === 'audit' ? 'seg-active-admin' : 'seg-idle'"
+                        class="px-3 py-1 rounded-[9px] flex items-center gap-1.5 cursor-pointer"
+                    >
+                        <svg class="ico ico-sm"><use href="#i-history"/></svg>
+                        <span>Журнал</span>
+                        <span x-show="adminAudit.length > 0" class="font-mono text-[10px] surface-sub text-sub px-1.5 py-0.5 rounded leading-none" x-text="adminAudit.length"></span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Компактный поиск и фильтр статуса (только в разделе «Пользователи») -->
+            <div x-show="adminSection === 'users'" class="flex flex-wrap items-center gap-2 w-full lg:w-auto min-w-0">
+                <div class="relative flex-1 lg:flex-none lg:w-[250px] min-w-0">
+                    <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted pointer-events-none">
+                        <svg class="ico ico-sm"><use href="#i-search"/></svg>
+                    </span>
+                    <input
+                        x-ref="adminSearch"
+                        type="text"
+                        x-model="adminSearch"
+                        @input.debounce.220ms="fetchAdminUsers()"
+                        placeholder="Поиск по логину или имени..."
+                        class="input input-admin w-full h-[32px] rounded-xl pl-8 pr-8 text-xs sm:text-[13px]"
+                    >
+                    <button x-show="adminSearch" type="button" @click="adminSearch = ''; fetchAdminUsers()" title="Очистить" class="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted p-1 rounded-lg cursor-pointer">
+                        <svg class="ico ico-sm"><use href="#i-close"/></svg>
+                    </button>
+                </div>
+                <div class="seg-rail inline-flex rounded-xl p-0.5 text-xs font-medium shrink-0">
+                    <button type="button" @click="setAdminStatusFilter('all')" :class="adminStatusFilter === 'all' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Все</button>
+                    <button type="button" @click="setAdminStatusFilter('active')" :class="adminStatusFilter === 'active' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Активны</button>
+                    <button type="button" @click="setAdminStatusFilter('disabled')" :class="adminStatusFilter === 'disabled' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Отключены</button>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="button" @click="refreshAdminCurrent()" :disabled="adminLoading || adminSystemLoading || adminAuditLoading" class="btn px-3 py-1.5 rounded-xl text-xs font-medium">
+                    <span :class="(adminLoading || adminSystemLoading || adminAuditLoading) ? 'animate-spin inline-flex' : 'inline-flex'">
+                        <svg class="ico ico-sm"><use href="#i-refresh"/></svg>
+                    </span>
+                    <span class="hidden sm:inline">Обновить</span>
+                </button>
+                <button type="button" @click="openBulkUsersModal()" class="btn px-3 py-1.5 rounded-xl text-xs font-semibold" title="Создать сразу несколько аккаунтов по списку имён">
+                    <svg class="ico ico-sm"><use href="#i-list"/></svg>
+                    <span>Списком</span>
+                </button>
+                <button type="button" @click="openCreateUserModal()" class="btn-primary-admin px-3.5 py-1.5 rounded-xl text-xs font-semibold">
+                    <svg class="ico ico-sm"><use href="#i-user-plus"/></svg>
+                    <span>Новый пользователь</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Основное содержимое -->
+    <div class="w-full px-3 lg:px-5 pt-4 pb-10 flex-1 flex flex-col gap-4">
+        <p x-show="adminError" x-cloak class="pill-rose rounded-2xl px-4 py-3 text-xs sm:text-sm" x-text="adminError"></p>
+
+        <!-- ==================== 1. ПОЛЬЗОВАТЕЛИ ==================== -->
+        <div x-show="adminSection === 'users'" class="space-y-4">
+            <!-- Сводные плитки -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                <div class="panel rounded-2xl px-3.5 py-3">
+                    <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Всего</div>
+                    <div class="font-mono text-lg font-bold text-main mt-0.5 tabular-nums" x-text="adminStats.total"></div>
+                </div>
+                <div class="panel rounded-2xl px-3.5 py-3">
+                    <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Активных</div>
+                    <div class="font-mono text-lg font-bold text-main mt-0.5 tabular-nums" x-text="adminStats.active"></div>
+                </div>
+                <div class="panel rounded-2xl px-3.5 py-3">
+                    <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Отключено</div>
+                    <div class="font-mono text-lg font-bold text-main mt-0.5 tabular-nums" x-text="adminStats.disabled"></div>
+                </div>
+                <div class="panel rounded-2xl px-3.5 py-3">
+                    <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Дизайнеры</div>
+                    <div class="font-mono text-lg font-bold text-main mt-0.5 tabular-nums" x-text="adminStats.designers"></div>
+                </div>
+                <div class="panel rounded-2xl px-3.5 py-3">
+                    <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Админы</div>
+                    <div class="font-mono text-lg font-bold text-main mt-0.5 tabular-nums" x-text="adminStats.admins"></div>
+                </div>
+                <div class="stat-tile-admin rounded-2xl px-3.5 py-3">
+                    <div class="text-[10px] uppercase tracking-wider font-semibold" style="color: var(--adm-ink)">Superadmin</div>
+                    <div class="font-mono text-lg font-bold text-main mt-0.5 tabular-nums" x-text="adminStats.superadmins"></div>
+                </div>
+            </div>
+
+            <!-- Таблица пользователей -->
+            <div class="panel rounded-2xl overflow-hidden">
+                <div x-show="adminLoading && adminUsers.length === 0" class="p-6 space-y-2.5">
+                    <div class="h-10 rounded-xl skeleton"></div>
+                    <div class="h-10 rounded-xl skeleton"></div>
+                    <div class="h-10 rounded-xl skeleton"></div>
+                </div>
+
+                <div x-show="!adminLoading && adminUsers.length === 0" x-cloak class="p-12 text-center space-y-2">
+                    <div class="brand-mark-admin w-11 h-11 rounded-2xl mx-auto flex items-center justify-center">
+                        <svg class="ico ico-lg"><use href="#i-users"/></svg>
+                    </div>
+                    <p class="font-semibold text-main text-sm">Пользователи не найдены</p>
+                    <p class="text-xs text-muted">Измените поиск или фильтр статуса.</p>
+                </div>
+
+                <div x-show="adminUsers.length > 0" class="overflow-x-auto thin-scroll">
+                    <table class="adm-table">
+                        <thead>
+                            <tr>
+                                <th class="min-w-[200px]">Пользователь</th>
+                                <th class="w-[120px]">Статус</th>
+                                <th class="min-w-[260px]">Роль и права</th>
+                                <th class="w-[150px]">Последний вход</th>
+                                <th class="w-[115px]">Создан</th>
+                                <th class="w-[290px] text-right">Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="(u, idx) in adminUsers" :key="'adm-u-' + u.id">
+                                <tr :class="[idx % 2 === 1 ? 'is-alt' : '', !u.is_active ? 'is-disabled' : ''].join(' ')">
+                                    <td>
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span class="font-semibold text-main" x-text="u.display_name || u.username"></span>
+                                            <span x-show="isAdminSelf(u)" class="pill-sky text-[10px] font-semibold px-1.5 py-0.5 rounded">Вы</span>
+                                            <span x-show="u.is_superadmin" class="pill-amber text-[10px] font-semibold px-1.5 py-0.5 rounded">Superadmin</span>
+                                            <span x-show="u.is_designer" class="pill-violet text-[10px] font-semibold px-1.5 py-0.5 rounded">Дизайнер</span>
+                                        </div>
+                                        <div class="font-mono text-[11px] text-muted mt-0.5" x-text="u.username"></div>
+                                    </td>
+                                    <td>
+                                        <span :class="u.is_active ? 'pill-emerald' : 'pill-rose'" class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap">
+                                            <span x-text="u.is_active ? 'Активен' : 'Отключён'"></span>
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span :class="matchPresetBadgeClass(u)" class="text-[11px] font-semibold px-2 py-0.5 rounded-md whitespace-nowrap" x-text="matchPresetLabel(u)"></span>
+                                            <span class="font-mono text-[10.5px] text-muted" x-text="u.permissions_count + ' прав'"></span>
+                                        </div>
+                                        <div class="flex flex-wrap gap-1 mt-1.5">
+                                            <template x-for="pill in userGroupPills(u)" :key="'up-' + u.id + '-' + pill.id">
+                                                <span :class="pill.cls" class="text-[10px] px-1.5 py-0.5 rounded font-medium" x-text="pill.label"></span>
+                                            </template>
+                                            <span x-show="u.permissions_count === 0" class="text-[11px] italic text-muted">прав нет</span>
+                                        </div>
+                                    </td>
+                                    <td class="font-mono text-xs text-sub whitespace-nowrap" x-text="u.last_login_at ? formatDateTime(u.last_login_at) : 'Не входил'"></td>
+                                    <td class="font-mono text-xs text-muted whitespace-nowrap" x-text="u.created_at ? formatDateOnly(u.created_at) : '—'"></td>
+                                    <td>
+                                        <div class="flex items-center justify-end gap-1.5">
+                                            <button
+                                                type="button"
+                                                @click="openEditUserModal(u)"
+                                                :disabled="!canManageAdminUser(u)"
+                                                :title="canManageAdminUser(u) ? 'Изменить имя, статус и права' : 'Только superadmin может изменять этот аккаунт'"
+                                                class="btn px-2.5 py-1.5 rounded-lg text-xs font-medium"
+                                            >
+                                                <svg class="ico ico-sm"><use href="#i-edit"/></svg>
+                                                <span class="hidden xl:inline">Права</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                @click="openResetPasswordModal(u)"
+                                                :disabled="!canManageAdminUser(u)"
+                                                :title="canManageAdminUser(u) ? 'Сбросить пароль и сессии' : 'Только superadmin может сбрасывать пароль этому аккаунту'"
+                                                class="btn px-2.5 py-1.5 rounded-lg text-xs font-medium"
+                                            >
+                                                <svg class="ico ico-sm"><use href="#i-key"/></svg>
+                                                <span class="hidden xl:inline">Пароль</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                @click="openRevokeSessionsConfirm(u)"
+                                                :disabled="!canManageAdminUser(u)"
+                                                :title="isAdminSelf(u) ? 'Завершить другие свои сессии' : 'Завершить все активные сессии'"
+                                                class="btn p-1.5 rounded-lg"
+                                            >
+                                                <svg class="ico ico-sm"><use href="#i-logout"/></svg>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                @click="toggleUserActiveQuick(u)"
+                                                :disabled="!canManageAdminUser(u) || isAdminSelf(u)"
+                                                :title="isAdminSelf(u) ? 'Нельзя отключить собственный аккаунт' : (u.is_active ? 'Отключить аккаунт' : 'Активировать аккаунт')"
+                                                :class="u.is_active ? 'btn' : 'pill-emerald'"
+                                                class="p-1.5 rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                            >
+                                                <svg x-show="u.is_active" class="ico ico-sm"><use href="#i-eye-off"/></svg>
+                                                <svg x-show="!u.is_active" x-cloak class="ico ico-sm"><use href="#i-check"/></svg>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                @click="openDeleteUserConfirm(u)"
+                                                :disabled="!canManageAdminUser(u) || isAdminSelf(u)"
+                                                :title="isAdminSelf(u) ? 'Нельзя удалить собственный аккаунт' : 'Удалить пользователя'"
+                                                class="btn-danger p-1.5 rounded-lg"
+                                            >
+                                                <svg class="ico ico-sm"><use href="#i-trash"/></svg>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== 2. ИНСТРУМЕНТЫ И СОСТОЯНИЕ ==================== -->
+        <div x-show="adminSection === 'tools'" x-cloak class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="panel rounded-2xl p-4 space-y-1.5">
+                    <div class="flex items-center justify-between text-[11px] uppercase tracking-wider text-muted font-bold">
+                        <span>Фото</span>
+                        <svg class="ico ico-sm text-photo"><use href="#i-image"/></svg>
+                    </div>
+                    <div class="font-mono text-2xl font-bold text-main tabular-nums" x-text="adminSystem?.photos?.products ?? '—'"></div>
+                    <div class="text-xs text-muted font-mono" x-text="'ракурсов: ' + (adminSystem?.photos?.angles ?? '—') + ' (JPG ' + (adminSystem?.photos?.jpg ?? '—') + ', PNG ' + (adminSystem?.photos?.png ?? '—') + ')'"></div>
+                </div>
+
+                <div class="panel rounded-2xl p-4 space-y-1.5">
+                    <div class="flex items-center justify-between text-[11px] uppercase tracking-wider text-muted font-bold">
+                        <span>Каталоги PDF</span>
+                        <svg class="ico ico-sm text-pdf"><use href="#i-doc"/></svg>
+                    </div>
+                    <div class="font-mono text-2xl font-bold text-main tabular-nums" x-text="adminSystem?.catalogs?.total ?? '—'"></div>
+                    <div class="text-xs text-muted font-mono" x-text="(adminSystem?.catalogs?.pages ?? '—') + ' стр. · ' + (adminSystem?.catalogs?.size_human ?? '—')"></div>
+                </div>
+
+                <div class="panel rounded-2xl p-4 space-y-1.5">
+                    <div class="flex items-center justify-between text-[11px] uppercase tracking-wider text-muted font-bold">
+                        <span>Декодер</span>
+                        <svg class="ico ico-sm" style="color: var(--dec-ink)"><use href="#i-terminal"/></svg>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span :class="adminSystem?.decoder?.available ? 'pill-emerald' : 'pill-amber'" class="text-xs font-semibold px-2 py-0.5 rounded-full" x-text="adminSystem?.decoder?.available ? 'Онлайн' : 'Не загружен'"></span>
+                        <span class="font-mono text-xs text-muted truncate" x-text="adminSystem?.decoder?.version || ''"></span>
+                    </div>
+                    <div class="text-xs text-muted font-mono" x-text="'схем: ' + (adminSystem?.decoder?.encoders_count ?? 0) + ' · таблиц: ' + (adminSystem?.decoder?.lookups_count ?? 0)"></div>
+                </div>
+
+                <div class="panel rounded-2xl p-4 space-y-1.5">
+                    <div class="flex items-center justify-between text-[11px] uppercase tracking-wider text-muted font-bold">
+                        <span>Полный каталог</span>
+                        <svg class="ico ico-sm text-pdf"><use href="#i-book"/></svg>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span :class="adminSystem?.full_catalog?.exists ? 'pill-emerald' : 'pill-amber'" class="text-xs font-semibold px-2 py-0.5 rounded-full" x-text="adminSystem?.full_catalog?.exists ? 'Загружен' : 'Нет файла'"></span>
+                        <span class="font-mono text-xs text-muted truncate" x-text="adminSystem?.full_catalog?.version_code || ''"></span>
+                    </div>
+                    <div class="text-xs text-muted font-mono" x-text="adminSystem?.full_catalog?.exists ? ((adminSystem.full_catalog.page_count ?? '—') + ' стр. · ' + adminSystem.full_catalog.size_human) : 'ожидает загрузки в full-catalog/'"></div>
+                </div>
+            </div>
+
+            <!-- Служебные действия -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div class="panel rounded-2xl p-5 flex flex-col justify-between gap-4">
+                    <div class="space-y-1.5">
+                        <div class="flex items-center gap-2">
+                            <span class="pill-emerald w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
+                                <svg class="ico ico-sm"><use href="#i-refresh"/></svg>
+                            </span>
+                            <h3 class="font-bold text-sm text-main">Принудительная синхронизация PDF</h3>
+                        </div>
+                        <p class="text-xs text-sub leading-relaxed">
+                            Обычно папка с PDF проверяется автоматически каждые <span class="font-mono font-semibold text-main" x-text="(adminSystem?.catalogs?.sync_cooldown_sec ?? 10) + ' сек.'"></span> при открытии вкладки «Каталог». Ручной запуск обходит паузу и открывает подробный отчёт (включая файлы с неверным именем и ошибки чтения).
+                        </p>
+                    </div>
+                    <div class="flex items-center justify-between gap-2 pt-2 border-t border-line">
+                        <span class="text-[11px] font-mono text-muted" x-text="adminSystem?.catalogs?.pypdf_available ? 'pypdf: установлен' : 'pypdf: не найден'"></span>
+                        <button
+                            x-show="can('catalog.upload')"
+                            type="button"
+                            @click="syncCatalogsFromAdmin()"
+                            :disabled="catalogSyncing"
+                            class="pill-emerald px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                            <span :class="catalogSyncing ? 'animate-spin inline-flex' : 'inline-flex'"><svg class="ico ico-sm"><use href="#i-refresh"/></svg></span>
+                            <span x-text="catalogSyncing ? 'Проверка...' : 'Синхронизировать сейчас'"></span>
+                        </button>
+                        <span x-show="!can('catalog.upload')" class="text-[11px] text-muted">Нужно право catalog.upload</span>
+                    </div>
+                </div>
+
+                <div class="panel rounded-2xl p-5 flex flex-col justify-between gap-4">
+                    <div class="space-y-1.5">
+                        <div class="flex items-center gap-2">
+                            <span class="pill-sky w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
+                                <svg class="ico ico-sm"><use href="#i-doc"/></svg>
+                            </span>
+                            <h3 class="font-bold text-sm text-main">Пересчёт страниц всех PDF</h3>
+                        </div>
+                        <p class="text-xs text-sub leading-relaxed">
+                            Заново пересчитывает число логических страниц (с учётом широких разворотов) для всех уже проиндексированных каталогов, не меняя даты «Обновлён» и не засоряя журнал.
+                        </p>
+                    </div>
+                    <div class="flex items-center justify-between gap-2 pt-2 border-t border-line">
+                        <span class="text-[11px] font-mono text-muted" x-text="'Записей в журналах: ' + (adminSystem?.logs?.activity_log_count ?? 0) + ' / ' + (adminSystem?.logs?.admin_audit_count ?? 0)"></span>
+                        <button
+                            x-show="can('catalog.upload')"
+                            type="button"
+                            @click="recountCatalogPagesAdmin()"
+                            :disabled="adminRecounting"
+                            class="btn px-4 py-2 rounded-xl text-xs font-semibold"
+                            x-text="adminRecounting ? 'Пересчёт...' : 'Пересчитать страницы'"
+                        ></button>
+                        <span x-show="!can('catalog.upload')" class="text-[11px] text-muted">Нужно право catalog.upload</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Отчёт пересчёта страниц -->
+            <div x-show="adminRecountReport" x-cloak class="panel rounded-2xl p-5 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <h4 class="font-bold text-sm text-main">Результат пересчёта страниц PDF</h4>
+                    <button type="button" @click="adminRecountReport = null" class="btn p-1.5 rounded-lg"><svg class="ico ico-sm"><use href="#i-close"/></svg></button>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-center">
+                    <div class="surface-sub rounded-xl py-2"><div class="text-[10px] text-muted">Всего</div><strong class="font-mono text-main" x-text="adminRecountReport?.total ?? 0"></strong></div>
+                    <div class="pill-emerald rounded-xl py-2"><div class="text-[10px]">Изменено</div><strong class="font-mono" x-text="adminRecountReport?.updated ?? 0"></strong></div>
+                    <div class="pill-slate rounded-xl py-2"><div class="text-[10px]">Без изменений</div><strong class="font-mono" x-text="adminRecountReport?.unchanged ?? 0"></strong></div>
+                    <div class="pill-rose rounded-xl py-2"><div class="text-[10px]">Ошибок</div><strong class="font-mono" x-text="(adminRecountReport?.errors?.length || 0) + (adminRecountReport?.missing?.length || 0)"></strong></div>
+                </div>
+                <div x-show="adminRecountReport?.examples?.length > 0" class="text-xs space-y-1 max-h-40 overflow-y-auto thin-scroll">
+                    <div class="font-semibold text-sub">Примеры изменений:</div>
+                    <template x-for="ex in (adminRecountReport?.examples || [])" :key="ex">
+                        <div class="font-mono text-[11px] text-muted" x-text="ex"></div>
+                    </template>
+                </div>
+                <div x-show="adminRecountReport?.errors?.length > 0" class="pill-rose rounded-xl p-3 text-xs space-y-0.5">
+                    <template x-for="err in (adminRecountReport?.errors || [])" :key="err">
+                        <div x-text="err"></div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- Быстрый переход к загрузке фото и заметка про CLI -->
+            <div class="panel rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+                <div class="space-y-0.5 min-w-0">
+                    <div class="text-sm font-semibold text-main">Загрузка медиафайлов и словарь категорий</div>
+                    <div class="text-xs text-muted">Служебная консоль восстановления на сервере (<code class="font-mono">backend/create_user.py</code>) по-прежнему работает на случай потери доступа.</div>
+                </div>
+                <a x-show="can('photos.upload')" href="/upload-items" class="btn-primary-photo px-4 py-2 rounded-xl text-xs font-semibold shrink-0">
+                    <svg class="ico ico-sm"><use href="#i-upload"/></svg>
+                    <span>Открыть /upload-items</span>
+                </a>
+            </div>
+        </div>
+
+        <!-- ==================== 3. ЖУРНАЛ АДМИНКИ ==================== -->
+        <div x-show="adminSection === 'audit'" x-cloak class="panel rounded-2xl overflow-hidden">
+            <div class="px-4 py-3 border-b border-line flex items-center justify-between gap-2">
+                <span class="text-xs font-bold uppercase tracking-[0.08em] text-muted">Последние действия администраторов</span>
+                <span class="text-[11px] font-mono text-muted" x-text="'Показано: ' + adminAudit.length"></span>
+            </div>
+
+            <div x-show="adminAuditLoading && adminAudit.length === 0" class="p-6 space-y-2">
+                <div class="h-8 rounded-xl skeleton"></div>
+                <div class="h-8 rounded-xl skeleton"></div>
+            </div>
+
+            <div x-show="!adminAuditLoading && adminAudit.length === 0" x-cloak class="p-12 text-center text-xs text-muted">
+                В журнале админки пока нет записей.
+            </div>
+
+            <div x-show="adminAudit.length > 0" class="divide-y divide-line text-xs">
+                <template x-for="entry in adminAudit" :key="'aud-' + entry.id">
+                    <div class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 hover-row">
+                        <div class="min-w-0 flex items-center flex-wrap gap-2">
+                            <span :class="adminActionBadgeClass(entry.action)" class="px-2 py-0.5 rounded-md font-semibold text-[10px] shrink-0" x-text="adminActionLabel(entry.action)"></span>
+                            <span class="font-mono font-semibold text-main" x-text="entry.actor_username"></span>
+                            <span x-show="entry.target_username" class="text-muted">→</span>
+                            <span x-show="entry.target_username" class="font-mono font-semibold text-sub" x-text="entry.target_username"></span>
+                            <span x-show="entry.details" class="text-muted" x-text="entry.details"></span>
+                        </div>
+                        <span class="font-mono text-[11px] text-muted shrink-0" x-text="formatDateTime(entry.created_at)"></span>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </div>
+</div>

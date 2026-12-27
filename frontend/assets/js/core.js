@@ -6,7 +6,8 @@
 window.APP_TABS = [
     { id: 'photos',  label: 'Фото',    accent: 'photo',   icon: 'i-image',    perm: 'tab.photos' },
     { id: 'catalog', label: 'Каталог', accent: 'pdf',     icon: 'i-doc',      perm: 'tab.catalog' },
-    { id: 'decoder', label: 'Декодер', accent: 'decoder', icon: 'i-terminal', perm: 'tab.decoder' }
+    { id: 'decoder', label: 'Декодер', accent: 'decoder', icon: 'i-terminal', perm: 'tab.decoder' },
+    { id: 'admin',   label: 'Админка', accent: 'admin',   icon: 'i-shield',   perm: 'tab.admin' }
 ];
 
 window.normalizeTheme = function (raw) {
@@ -41,6 +42,7 @@ window.createCoreSlice = function () {
         _decoderLoaded: false,
         _photosLoaded: false,
         _catalogsLoaded: false,
+        _adminLoaded: false,
 
         authChecked: false,
         currentUser: null,
@@ -83,6 +85,7 @@ window.createCoreSlice = function () {
         _toastTimer: null,
 
         can(permKey) {
+            if (this.isSuperadmin) return true;
             return Array.isArray(this.permissions) && this.permissions.includes(permKey);
         },
 
@@ -118,6 +121,12 @@ window.createCoreSlice = function () {
                 this.fullCatalogModalOpen,
                 this.generatorModalOpen,
                 this.settingsModalOpen,
+                this.adminUserModalOpen,
+                this.adminResetModalOpen,
+                this.adminSecretModalOpen,
+                this.adminBulkModalOpen,
+                this.adminBulkResultOpen,
+                this.adminConfirmModal,
                 this.authChecked && !this.currentUser
             ].some(Boolean);
         },
@@ -280,6 +289,12 @@ window.createCoreSlice = function () {
 
         handleEscape() {
             this.hidePdfTooltip();
+            if (this.adminBulkResultOpen) { return; }
+            if (this.adminSecretModalOpen) { this.closeAdminSecretModal(); return; }
+            if (this.adminConfirmModal) { this.closeAdminConfirmModal(); return; }
+            if (this.adminResetModalOpen) { this.closeAdminResetModal(); return; }
+            if (this.adminBulkModalOpen) { this.closeBulkUsersModal(); return; }
+            if (this.adminUserModalOpen) { this.closeAdminUserModal(); return; }
             if (this.settingsModalOpen) { this.closeSettingsModal(); return; }
             if (this.catalogSyncReport) { this.catalogSyncReport = null; return; }
             if (this.fullCatalogModalOpen) { this.fullCatalogModalOpen = false; return; }
@@ -350,6 +365,9 @@ window.createCoreSlice = function () {
                     if (!this._decoderLoaded) await this.loadDecoderData();
                     else this.refreshDecoderTagline();
                     this.$nextTick(() => this.focusDecoderInput());
+                } else if (tab === 'admin') {
+                    if (!this._adminLoaded) await this.loadAdminData();
+                    else await this.refreshAdminCurrent();
                 } else if (tab === 'catalog' && !this._catalogsLoaded) {
                     await this.loadPdfCatalogData();
                 } else if (tab === 'photos' && !this._photosLoaded) {
@@ -422,9 +440,11 @@ window.createCoreSlice = function () {
             this.resetCatalogsOnLogout();
             this.resetCatalogMapOnLogout();
             this.resetDecoderOnLogout();
+            this.resetAdminOnLogout();
             this._photosLoaded = false;
             this._catalogsLoaded = false;
             this._decoderLoaded = false;
+            this._adminLoaded = false;
         },
 
         applyUserPayload(data) {
@@ -450,7 +470,9 @@ window.createCoreSlice = function () {
                 return;
             }
             if (!this.ensureAllowedTab()) return;
-            if (this.activeTab === 'decoder') {
+            if (this.activeTab === 'admin') {
+                await this.loadAdminData();
+            } else if (this.activeTab === 'decoder') {
                 await this.loadDecoderData();
             } else if (this.activeTab === 'catalog') {
                 await this.loadPdfCatalogData();
@@ -589,6 +611,11 @@ window.createCoreSlice = function () {
         },
 
         focusSearch() {
+            if (this.activeTab === 'admin' && this.can('tab.admin') && this.adminSection === 'users' && this.$refs.adminSearch) {
+                this.$refs.adminSearch.focus();
+                if (typeof this.$refs.adminSearch.select === 'function') this.$refs.adminSearch.select();
+                return;
+            }
             if (this.activeTab === 'decoder' && this.can('tab.decoder')) {
                 this.focusDecoderInput();
                 return;

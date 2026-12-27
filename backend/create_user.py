@@ -174,6 +174,8 @@ def main() -> None:
             default_desig = 1 if (args.preset and ROLE_PRESETS[args.preset].get("is_designer")) else row["is_designer"]
             new_designer = _resolve_flag(args.designer, args.no_designer, default_desig)
             new_super = _resolve_flag(args.superadmin, args.no_superadmin, row["is_superadmin"])
+            if new_super:
+                new_perms = set(ALL_PERMISSIONS)
             new_name = args.name.strip() if args.name is not None else (row["display_name"] or "")
 
             cur.execute(
@@ -258,6 +260,8 @@ def main() -> None:
             user_id = cur.lastrowid
             saved_username = username
 
+        if is_super:
+            new_perms = set(ALL_PERMISSIONS)
         saved_perms = set_user_permissions(cur, user_id, new_perms)
         conn.commit()
         print(

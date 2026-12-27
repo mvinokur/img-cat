@@ -10,7 +10,7 @@
             try {
                 var urlTab = new URLSearchParams(window.location.search).get('tab');
                 var savedTab = localStorage.getItem('active_tab');
-                var allowed = ['photos', 'catalog', 'decoder'];
+                var allowed = ['photos', 'catalog', 'decoder', 'admin'];
                 var tab = allowed.indexOf(urlTab) !== -1 ? urlTab : (allowed.indexOf(savedTab) !== -1 ? savedTab : 'photos');
                 document.documentElement.dataset.tab = tab;
 
@@ -43,11 +43,13 @@
     <link rel="stylesheet" href="/assets/app.css">
     <link rel="stylesheet" href="/assets/map.css">
     <link rel="stylesheet" href="/assets/decoder.css">
+    <link rel="stylesheet" href="/assets/admin.css">
     <script defer src="/assets/js/core.js"></script>
     <script defer src="/assets/js/photos.js"></script>
     <script defer src="/assets/js/catalogs.js"></script>
     <script defer src="/assets/js/catalog-map.js"></script>
     <script defer src="/assets/js/decoder.js"></script>
+    <script defer src="/assets/js/admin.js"></script>
     <script defer src="/assets/js/app.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
@@ -73,6 +75,7 @@
             <!-- @include partials/tab-photos.html -->
             <!-- @include partials/tab-catalog.html -->
             <!-- @include partials/tab-decoder.html -->
+            <!-- @include partials/tab-admin.html -->
         </div>
     </template>
 
@@ -80,6 +83,7 @@
     <!-- @include partials/modals-catalog.html -->
     <!-- @include partials/catalog-map.html -->
     <!-- @include partials/modals-settings.html -->
+    <!-- @include partials/modals-admin.html -->
     <!-- @include partials/overlays.html -->
 
 </body>

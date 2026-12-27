@@ -1,0 +1,603 @@
+<!-- Создание / редактирование пользователя -->
+<div data-block="modal-admin-user" x-show="adminUserModalOpen" x-cloak class="modal-backdrop fixed inset-0 z-[55] flex items-center justify-center p-3 sm:p-4" @click.self="closeAdminUserModal()">
+    <form @submit.prevent="submitAdminUser()" class="modal rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="brand-mark-admin w-9 h-9 rounded-xl flex items-center justify-center shrink-0">
+                    <svg class="ico"><use :href="adminUserFormMode === 'create' ? '#i-user-plus' : '#i-shield'"/></svg>
+                </span>
+                <div class="min-w-0">
+                    <h2 class="text-base font-bold text-main leading-tight" x-text="adminUserFormMode === 'create' ? 'Новый пользователь' : ('Редактирование: ' + adminUserForm.username)"></h2>
+                    <p class="text-[11px] text-muted mt-0.5" x-text="adminUserFormMode === 'create' ? 'Укажите логин, пароль и права доступа' : 'Права применяются мгновенно при следующем запросе'"></p>
+                </div>
+            </div>
+            <button type="button" @click="closeAdminUserModal()" class="btn p-1.5 rounded-xl shrink-0" title="Закрыть (Esc)">
+                <svg class="ico"><use href="#i-close"/></svg>
+            </button>
+        </div>
+
+        <div class="p-5 overflow-y-auto space-y-5 thin-scroll">
+            <!-- Основные поля -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="space-y-1">
+                    <label class="text-[11px] font-semibold text-sub">Логин</label>
+                    <input
+                        type="text"
+                        x-model="adminUserForm.username"
+                        :disabled="adminUserFormMode === 'edit'"
+                        placeholder="например, ivanov"
+                        required
+                        minlength="2"
+                        maxlength="64"
+                        autocomplete="off"
+                        class="input input-admin w-full rounded-xl px-3.5 py-2 text-sm font-mono disabled:opacity-60"
+                    >
+                </div>
+                <div class="space-y-1">
+                    <label class="text-[11px] font-semibold text-sub">Имя (ФИО)</label>
+                    <input
+                        type="text"
+                        x-model="adminUserForm.display_name"
+                        placeholder="например, Иван Петров"
+                        maxlength="120"
+                        class="input input-admin w-full rounded-xl px-3.5 py-2 text-sm"
+                    >
+                </div>
+            </div>
+
+            <!-- Пароль при создании -->
+            <div x-show="adminUserFormMode === 'create'" class="surface-sub rounded-xl p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Пароль</span>
+                    <div class="seg-rail inline-flex rounded-xl p-0.5 text-xs font-medium">
+                        <button type="button" @click="adminUserForm.generate_password = true" :class="adminUserForm.generate_password ? 'seg-active-admin' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Сгенерировать</button>
+                        <button type="button" @click="adminUserForm.generate_password = false" :class="!adminUserForm.generate_password ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Ввести вручную</button>
+                    </div>
+                </div>
+                <p x-show="adminUserForm.generate_password" class="text-xs text-muted">Случайный пароль из 12 символов будет показан один раз сразу после создания.</p>
+                <div x-show="!adminUserForm.generate_password">
+                    <input
+                        type="text"
+                        x-model="adminUserForm.password"
+                        :required="adminUserFormMode === 'create' && !adminUserForm.generate_password"
+                        minlength="6"
+                        autocomplete="new-password"
+                        placeholder="Минимум 6 символов"
+                        class="input input-admin w-full rounded-xl px-3.5 py-2 text-sm font-mono"
+                    >
+                </div>
+            </div>
+
+            <!-- Флаги статуса -->
+            <div class="flex flex-wrap items-center gap-4 surface-sub rounded-xl px-4 py-3 text-xs">
+                <label class="flex items-center gap-2 cursor-pointer select-none" :class="isEditingSelfAdmin() ? 'opacity-60 cursor-not-allowed' : ''">
+                    <input type="checkbox" x-model="adminUserForm.is_active" :disabled="isEditingSelfAdmin()" class="check check-admin">
+                    <span class="font-medium text-main">Аккаунт активен</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer select-none">
+                    <input type="checkbox" x-model="adminUserForm.is_designer" class="check check-admin">
+                    <span class="font-medium text-main">Метка «Дизайнер»</span>
+                </label>
+                <label
+                    class="flex items-center gap-2 select-none"
+                    :class="(!isSuperadmin || (isEditingSelfAdmin() && adminUserForm.is_superadmin)) ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'"
+                    :title="!isSuperadmin ? 'Только superadmin может менять этот статус' : (isEditingSelfAdmin() ? 'Нельзя снять superadmin с самого себя' : 'Полная защита от блокировки и управление другими админами')"
+                >
+                    <input
+                        type="checkbox"
+                        :checked="adminUserForm.is_superadmin"
+                        @change="onAdminUserSuperToggle($event.target.checked)"
+                        :disabled="!isSuperadmin || (isEditingSelfAdmin() && adminUserForm.is_superadmin)"
+                        class="check check-admin"
+                    >
+                    <span class="font-semibold" style="color: var(--adm-ink)">Superadmin</span>
+                </label>
+            </div>
+
+            <div x-show="adminUserForm.is_superadmin" x-cloak class="pill-amber rounded-xl px-3.5 py-2.5 text-xs leading-snug flex items-start gap-2">
+                <svg class="ico ico-sm shrink-0 mt-0.5"><use href="#i-shield"/></svg>
+                <span>Статус <strong>Superadmin</strong> автоматически включает все права системы (в том числе новые разделы, которые появятся позже) — отключать отдельные пункты нельзя.</span>
+            </div>
+
+            <!-- Пресеты ролей -->
+            <div class="space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Быстрые пресеты ролей</span>
+                    <span class="text-[11px] font-mono text-muted" x-text="adminUserForm.is_superadmin ? 'Выбрано: все права (' + allRegistryPermCount() + ')' : ('Выбрано прав: ' + adminUserForm.permissions.length)"></span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                    <template x-for="preset in adminRegistry.presets" :key="'pr-' + preset.id">
+                        <button
+                            type="button"
+                            :disabled="adminUserForm.is_superadmin"
+                            @click="applyAdminPreset(preset)"
+                            :class="!adminUserForm.is_superadmin && isAdminPresetActive(preset) ? 'seg-active-admin' : 'btn'"
+                            class="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                            x-text="preset.label"
+                        ></button>
+                    </template>
+                    <button type="button" :disabled="adminUserForm.is_superadmin" @click="clearAdminPermissions()" class="btn px-2.5 py-1.5 rounded-xl text-xs text-muted disabled:opacity-45 disabled:cursor-not-allowed">Очистить всё</button>
+                </div>
+            </div>
+
+            <!-- Группы прав (из backend/permissions.py) -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <template x-for="group in adminRegistry.groups" :key="'pg-' + group.id">
+                    <div class="adm-perm-group space-y-2" :class="adminUserForm.is_superadmin ? 'is-super-locked' : ''">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="text-xs font-bold text-main" x-text="group.label"></div>
+                                <div class="text-[10.5px] text-muted leading-snug mt-0.5" x-text="group.description"></div>
+                            </div>
+                            <button
+                                type="button"
+                                :disabled="adminUserForm.is_superadmin"
+                                @click="toggleAdminPermGroup(group)"
+                                class="text-[10.5px] font-semibold text-sub hover:underline shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                x-text="isAdminGroupAllSelected(group) ? 'Снять' : 'Все'"
+                            ></button>
+                        </div>
+                        <div class="space-y-0.5 pt-1 border-t border-line">
+                            <template x-for="perm in group.permissions" :key="'pk-' + perm.key">
+                                <label
+                                    class="adm-perm-row text-xs"
+                                    :class="isPermLockedForForm(perm.key) ? 'is-locked' : ''"
+                                    :title="adminUserForm.is_superadmin ? 'У superadmin всегда включены все права' : (isPermLockedForSelf(perm.key) ? 'Нельзя снять доступ к админке у самого себя' : perm.key)"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        :checked="adminUserForm.is_superadmin || hasFormPerm(perm.key)"
+                                        :disabled="isPermLockedForForm(perm.key)"
+                                        @change="toggleFormPerm(perm.key)"
+                                        class="check check-admin"
+                                    >
+                                    <span class="min-w-0 flex-1">
+                                        <span class="text-main block leading-snug" x-text="perm.label"></span>
+                                        <span class="font-mono text-[10px] text-muted" x-text="perm.key"></span>
+                                    </span>
+                                </label>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <p x-show="adminUserFormError" x-cloak class="pill-rose rounded-xl px-3.5 py-2.5 text-xs font-medium" x-text="adminUserFormError"></p>
+        </div>
+
+        <div class="px-5 py-3.5 border-t border-line surface-sub flex items-center justify-end gap-2 shrink-0">
+            <button type="button" @click="closeAdminUserModal()" :disabled="adminUserSaving" class="btn px-4 py-2 rounded-xl text-xs font-semibold">Отмена</button>
+            <button type="submit" :disabled="adminUserSaving" class="btn-primary-admin px-5 py-2 rounded-xl text-xs font-semibold" x-text="adminUserSaving ? 'Сохраняем...' : (adminUserFormMode === 'create' ? 'Создать аккаунт' : 'Сохранить изменения')"></button>
+        </div>
+    </form>
+</div>
+
+<!-- Сброс пароля -->
+<div data-block="modal-admin-reset" x-show="adminResetModalOpen" x-cloak class="modal-backdrop fixed inset-0 z-[58] flex items-center justify-center p-4" @click.self="closeAdminResetModal()">
+    <template x-if="adminResetTarget">
+        <form @submit.prevent="submitAdminResetPassword()" class="modal rounded-2xl max-w-md w-full p-6 space-y-4">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="brand-mark-admin w-9 h-9 rounded-xl flex items-center justify-center shrink-0">
+                        <svg class="ico"><use href="#i-key"/></svg>
+                    </span>
+                    <div class="min-w-0">
+                        <h3 class="text-base font-bold text-main">Сброс пароля</h3>
+                        <p class="text-xs font-mono text-muted truncate" x-text="(adminResetTarget.display_name ? adminResetTarget.display_name + ' · ' : '') + adminResetTarget.username"></p>
+                    </div>
+                </div>
+                <button type="button" @click="closeAdminResetModal()" class="btn p-1.5 rounded-xl"><svg class="ico"><use href="#i-close"/></svg></button>
+            </div>
+
+            <div class="seg-rail grid grid-cols-2 rounded-xl p-0.5 text-xs font-medium">
+                <button type="button" @click="adminResetGenerate = true" :class="adminResetGenerate ? 'seg-active-admin' : 'seg-idle'" class="py-1.5 rounded-[9px] cursor-pointer">Сгенерировать</button>
+                <button type="button" @click="adminResetGenerate = false" :class="!adminResetGenerate ? 'seg-active' : 'seg-idle'" class="py-1.5 rounded-[9px] cursor-pointer">Ввести вручную</button>
+            </div>
+
+            <div x-show="adminResetGenerate" class="text-xs text-sub leading-relaxed">
+                Будет создан случайный пароль из 12 символов — он отобразится один раз после подтверждения.
+            </div>
+
+            <div x-show="!adminResetGenerate">
+                <input
+                    type="text"
+                    x-model="adminResetPassword"
+                    :required="!adminResetGenerate"
+                    minlength="6"
+                    autocomplete="new-password"
+                    placeholder="Новый пароль (от 6 символов)"
+                    class="input input-admin w-full rounded-xl px-3.5 py-2 text-sm font-mono"
+                >
+            </div>
+
+            <p class="pill-amber rounded-xl px-3 py-2 text-[11.5px] leading-snug" x-text="isAdminSelf(adminResetTarget) ? 'Другие ваши открытые сессии будут завершены; текущее окно останется в системе.' : 'Все активные сессии пользователя будут немедленно сброшены.'"></p>
+
+            <p x-show="adminResetError" x-cloak class="text-xs text-pdf font-medium" x-text="adminResetError"></p>
+
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" @click="closeAdminResetModal()" :disabled="adminResetSaving" class="btn px-4 py-2 rounded-xl text-xs font-semibold">Отмена</button>
+                <button type="submit" :disabled="adminResetSaving" class="btn-primary-admin px-4 py-2 rounded-xl text-xs font-semibold" x-text="adminResetSaving ? 'Сбрасываем...' : 'Сбросить пароль'"></button>
+            </div>
+        </form>
+    </template>
+</div>
+
+<!-- Показ одноразового сгенерированного пароля -->
+<div data-block="modal-admin-secret" x-show="adminSecretModalOpen" x-cloak class="modal-backdrop fixed inset-0 z-[65] flex items-center justify-center p-4" @click.self="closeAdminSecretModal()">
+    <div class="modal rounded-2xl max-w-md w-full p-6 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+            <h3 class="text-base font-bold text-main" x-text="adminSecretTitle"></h3>
+            <button type="button" @click="closeAdminSecretModal()" class="btn p-1.5 rounded-xl"><svg class="ico"><use href="#i-close"/></svg></button>
+        </div>
+
+        <p class="text-xs text-sub leading-relaxed">
+            Пароль показывается <strong class="text-main">один раз</strong> и хранится в базе только в виде хэша. Сохраните его или передайте сотруднику.
+        </p>
+
+        <div class="adm-secret-box rounded-xl p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="text-muted">Логин:</span>
+                <span class="font-mono font-bold text-main" x-text="adminSecretUsername"></span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+                <span class="font-mono text-lg font-bold text-main tracking-wider select-all break-all" x-text="adminSecretPassword"></span>
+                <button type="button" @click="copySku(adminSecretPassword)" :class="copiedSku === adminSecretPassword ? 'pill-emerald' : 'btn'" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold shrink-0 cursor-pointer">
+                    <svg x-show="copiedSku !== adminSecretPassword" class="ico ico-sm"><use href="#i-copy"/></svg>
+                    <svg x-show="copiedSku === adminSecretPassword" x-cloak class="ico ico-sm"><use href="#i-check"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap justify-between gap-2 pt-1">
+            <button type="button" @click="copyAdminCredentials()" class="btn-primary-admin px-4 py-2 rounded-xl text-xs font-semibold">
+                <svg class="ico ico-sm"><use href="#i-copy"/></svg>
+                <span>Скопировать логин и пароль</span>
+            </button>
+            <button type="button" @click="closeAdminSecretModal()" class="btn px-4 py-2 rounded-xl text-xs font-semibold">Готово</button>
+        </div>
+    </div>
+</div>
+
+<!-- Подтверждение удаления пользователя / сброса сессий -->
+<div data-block="modal-admin-confirm" x-show="adminConfirmModal" x-cloak class="modal-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" @click.self="closeAdminConfirmModal()">
+    <template x-if="adminConfirmModal">
+        <div class="modal rounded-2xl max-w-md w-full p-6 space-y-4">
+            <h3 class="text-lg font-bold text-main" x-text="adminConfirmModal.title"></h3>
+            <p class="text-sm text-sub leading-relaxed" x-text="adminConfirmModal.message"></p>
+            <p x-show="adminConfirmModal.type === 'delete'" class="text-xs text-muted">
+                Действия этого сотрудника в журналах сохранятся с его логином.
+            </p>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" @click="closeAdminConfirmModal()" :disabled="adminConfirmBusy" class="btn px-4 py-2 rounded-xl text-xs font-semibold">Отмена</button>
+                <button
+                    type="button"
+                    @click="executeAdminConfirm()"
+                    :disabled="adminConfirmBusy"
+                    :class="adminConfirmModal.type === 'delete' ? 'btn-primary-pdf' : 'btn-primary-admin'"
+                    class="px-4 py-2 rounded-xl text-xs font-semibold"
+                    x-text="adminConfirmBusy ? 'Выполняем...' : adminConfirmModal.confirmLabel"
+                ></button>
+            </div>
+        </div>
+    </template>
+</div>
+
+<!-- Массовое создание пользователей списком -->
+<div data-block="modal-admin-bulk" x-show="adminBulkModalOpen" x-cloak class="modal-backdrop fixed inset-0 z-[56] flex items-center justify-center p-3 sm:p-4" @click.self="closeBulkUsersModal()">
+    <div class="modal rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="brand-mark-admin w-9 h-9 rounded-xl flex items-center justify-center shrink-0">
+                    <svg class="ico"><use href="#i-list"/></svg>
+                </span>
+                <div class="min-w-0">
+                    <h2 class="text-base font-bold text-main leading-tight" x-text="adminBulkStep === 'input' ? 'Создать пользователей списком' : 'Проверка логинов перед созданием'"></h2>
+                    <p class="text-[11px] text-muted mt-0.5" x-text="adminBulkStep === 'input' ? 'Шаг 1 из 2 — вставьте имена и выберите общие права' : 'Шаг 2 из 2 — исправьте совпадения, чтобы продолжить'"></p>
+                </div>
+            </div>
+            <button type="button" @click="closeBulkUsersModal()" :disabled="adminBulkSaving" class="btn p-1.5 rounded-xl shrink-0" title="Закрыть (Esc)">
+                <svg class="ico"><use href="#i-close"/></svg>
+            </button>
+        </div>
+
+        <!-- ШАГ 1: ВВОД ИМЁН И ПРАВ -->
+        <div x-show="adminBulkStep === 'input'" class="p-5 overflow-y-auto space-y-5 thin-scroll">
+            <div class="space-y-1.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="text-xs font-bold uppercase tracking-[0.06em] text-muted">Имена сотрудников (по одному на строку)</label>
+                    <span class="text-[11px] font-mono text-muted" x-text="'Строк: ' + bulkInputLineCount()"></span>
+                </div>
+                <textarea
+                    x-model="adminBulkNamesText"
+                    rows="6"
+                    placeholder="Иван Петров&#10;Анна Сидорова&#10;Дмитрий Козлов"
+                    class="input input-admin w-full rounded-xl p-3.5 text-sm thin-scroll"
+                ></textarea>
+                <p class="text-[11px] text-muted leading-snug">
+                    Формат <code class="font-mono">Иван Петров</code> превратится в логин <code class="font-mono text-main">i.petrov</code>. Если такой логин уже есть в базе или встретится дважды в списке, на следующем шаге нужно будет задать уникальное значение вручную. Пароли (12 символов) сгенерируются автоматически.
+                </p>
+            </div>
+
+            <!-- Флаги статуса -->
+            <div class="flex flex-wrap items-center gap-4 surface-sub rounded-xl px-4 py-3 text-xs">
+                <label class="flex items-center gap-2 cursor-pointer select-none">
+                    <input type="checkbox" x-model="adminBulkForm.is_active" class="check check-admin">
+                    <span class="font-medium text-main">Аккаунты активны</span>
+                </label>
+                <label class="flex items-center gap-2 cursor-pointer select-none">
+                    <input type="checkbox" x-model="adminBulkForm.is_designer" class="check check-admin">
+                    <span class="font-medium text-main">Метка «Дизайнер»</span>
+                </label>
+                <label
+                    class="flex items-center gap-2 select-none"
+                    :class="!isSuperadmin ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'"
+                    :title="!isSuperadmin ? 'Только superadmin может выдавать этот статус' : 'Автоматически выдаст все права всем созданным аккаунтам'"
+                >
+                    <input
+                        type="checkbox"
+                        :checked="adminBulkForm.is_superadmin"
+                        @change="onAdminBulkSuperToggle($event.target.checked)"
+                        :disabled="!isSuperadmin"
+                        class="check check-admin"
+                    >
+                    <span class="font-semibold" style="color: var(--adm-ink)">Superadmin</span>
+                </label>
+            </div>
+
+            <div x-show="adminBulkForm.is_superadmin" x-cloak class="pill-amber rounded-xl px-3.5 py-2.5 text-xs leading-snug flex items-start gap-2">
+                <svg class="ico ico-sm shrink-0 mt-0.5"><use href="#i-shield"/></svg>
+                <span>Статус <strong>Superadmin</strong> автоматически включает все права системы для каждого аккаунта в списке.</span>
+            </div>
+
+            <!-- Пресеты ролей -->
+            <div class="space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Общий пресет роли</span>
+                    <span class="text-[11px] font-mono text-muted" x-text="adminBulkForm.is_superadmin ? 'Выбрано: все права (' + allRegistryPermCount() + ')' : ('Выбрано прав: ' + adminBulkForm.permissions.length)"></span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                    <template x-for="preset in adminRegistry.presets" :key="'bpr-' + preset.id">
+                        <button
+                            type="button"
+                            :disabled="adminBulkForm.is_superadmin"
+                            @click="applyBulkPreset(preset)"
+                            :class="!adminBulkForm.is_superadmin && isBulkPresetActive(preset) ? 'seg-active-admin' : 'btn'"
+                            class="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                            x-text="preset.label"
+                        ></button>
+                    </template>
+                    <button type="button" :disabled="adminBulkForm.is_superadmin" @click="clearBulkPermissions()" class="btn px-2.5 py-1.5 rounded-xl text-xs text-muted disabled:opacity-45 disabled:cursor-not-allowed">Очистить всё</button>
+                </div>
+            </div>
+
+            <!-- Группы прав -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <template x-for="group in adminRegistry.groups" :key="'bpg-' + group.id">
+                    <div class="adm-perm-group space-y-2" :class="adminBulkForm.is_superadmin ? 'is-super-locked' : ''">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="text-xs font-bold text-main" x-text="group.label"></div>
+                                <div class="text-[10.5px] text-muted leading-snug mt-0.5" x-text="group.description"></div>
+                            </div>
+                            <button
+                                type="button"
+                                :disabled="adminBulkForm.is_superadmin"
+                                @click="toggleBulkPermGroup(group)"
+                                class="text-[10.5px] font-semibold text-sub hover:underline shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                x-text="isBulkGroupAllSelected(group) ? 'Снять' : 'Все'"
+                            ></button>
+                        </div>
+                        <div class="space-y-0.5 pt-1 border-t border-line">
+                            <template x-for="perm in group.permissions" :key="'bpk-' + perm.key">
+                                <label
+                                    class="adm-perm-row text-xs"
+                                    :class="adminBulkForm.is_superadmin ? 'is-locked' : ''"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        :checked="adminBulkForm.is_superadmin || hasBulkPerm(perm.key)"
+                                        :disabled="adminBulkForm.is_superadmin"
+                                        @change="toggleBulkPerm(perm.key)"
+                                        class="check check-admin"
+                                    >
+                                    <span class="min-w-0 flex-1">
+                                        <span class="text-main block leading-snug" x-text="perm.label"></span>
+                                        <span class="font-mono text-[10px] text-muted" x-text="perm.key"></span>
+                                    </span>
+                                </label>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <p x-show="adminBulkError" x-cloak class="pill-rose rounded-xl px-3.5 py-2.5 text-xs font-medium" x-text="adminBulkError"></p>
+        </div>
+
+        <!-- ШАГ 2: ПРОВЕРКА И ПРАВКА ЛОГИНОВ -->
+        <div x-show="adminBulkStep === 'review'" x-cloak class="p-5 overflow-y-auto space-y-4 thin-scroll">
+            <!-- Баннер конфликтов / готовности -->
+            <div x-show="adminBulkRows.length > 0 && adminBulkErrorCount > 0" class="pill-rose rounded-xl px-4 py-3 text-xs sm:text-sm flex items-start gap-2.5">
+                <svg class="ico shrink-0 mt-0.5"><use href="#i-alert"/></svg>
+                <div class="space-y-0.5">
+                    <div class="font-bold" x-text="'Нельзя создать список — проблемных логинов: ' + adminBulkErrorCount"></div>
+                    <div class="text-xs opacity-90">Исправьте выделенные логины вручную (или удалите лишние строки). Кнопка создания разблокируется, когда все логины станут свободными и уникальными.</div>
+                </div>
+            </div>
+
+            <div x-show="adminBulkRows.length > 0 && adminBulkErrorCount === 0" class="pill-emerald rounded-xl px-4 py-3 text-xs sm:text-sm flex items-center gap-2.5">
+                <svg class="ico shrink-0"><use href="#i-check"/></svg>
+                <span class="font-semibold" x-text="'Все логины свободны и уникальны (' + adminBulkRows.length + '). Можно создавать аккаунты.'"></span>
+            </div>
+
+            <p x-show="adminBulkError" x-cloak class="pill-amber rounded-xl px-3.5 py-2.5 text-xs font-medium" x-text="adminBulkError"></p>
+
+            <!-- Сводка выбранных прав -->
+            <div class="flex flex-wrap items-center gap-1.5 text-xs surface-sub rounded-xl px-3.5 py-2.5">
+                <span class="text-muted mr-1">Будет применено ко всем:</span>
+                <span :class="adminBulkForm.is_superadmin ? 'pill-amber' : 'pill-slate'" class="px-2 py-0.5 rounded-md font-semibold" x-text="bulkSelectedRoleSummary()"></span>
+                <span x-show="adminBulkForm.is_superadmin" class="pill-amber px-2 py-0.5 rounded-md font-semibold">Superadmin</span>
+                <span x-show="adminBulkForm.is_designer" class="pill-violet px-2 py-0.5 rounded-md font-semibold">Дизайнер</span>
+                <span :class="adminBulkForm.is_active ? 'pill-emerald' : 'pill-rose'" class="px-2 py-0.5 rounded-md font-semibold" x-text="adminBulkForm.is_active ? 'Активны' : 'Отключены'"></span>
+            </div>
+
+            <div x-show="adminBulkRows.length === 0" class="panel rounded-xl p-8 text-center text-xs text-muted">
+                В списке не осталось строк. Вернитесь назад и добавьте имена.
+            </div>
+
+            <div x-show="adminBulkRows.length > 0" class="panel rounded-xl overflow-hidden">
+                <div class="overflow-x-auto max-h-[48vh] overflow-y-auto thin-scroll">
+                    <table class="adm-bulk-table">
+                        <thead>
+                            <tr>
+                                <th class="w-[42px] text-center">#</th>
+                                <th class="min-w-[180px]">Имя (ФИО)</th>
+                                <th class="min-w-[200px]">Логин</th>
+                                <th class="min-w-[210px]">Проверка</th>
+                                <th class="w-[46px]"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="(row, rIdx) in adminBulkRows" :key="row._key">
+                                <tr :class="bulkRowTrClass(row, rIdx)">
+                                    <td class="text-center font-mono text-xs text-muted" x-text="rIdx + 1"></td>
+                                    <td>
+                                        <input
+                                            type="text"
+                                            x-model="row.display_name"
+                                            maxlength="120"
+                                            placeholder="Имя (ФИО)"
+                                            class="input input-admin w-full rounded-lg px-2.5 py-1.5 text-xs sm:text-[13px]"
+                                        >
+                                    </td>
+                                    <td>
+                                        <input
+                                            type="text"
+                                            x-model="row.username"
+                                            maxlength="64"
+                                            autocomplete="off"
+                                            spellcheck="false"
+                                            placeholder="например, i.petrov"
+                                            :class="bulkRowInputClass(rIdx)"
+                                            class="input input-admin w-full rounded-lg px-2.5 py-1.5 text-xs sm:text-[13px] font-mono"
+                                        >
+                                    </td>
+                                    <td>
+                                        <span :class="bulkRowStatusObj(rIdx).cls" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold" x-text="bulkRowStatusObj(rIdx).label"></span>
+                                        <div x-show="bulkRowStatusObj(rIdx).note" class="text-[11px] text-muted mt-0.5 leading-snug" x-text="bulkRowStatusObj(rIdx).note"></div>
+                                    </td>
+                                    <td class="text-right">
+                                        <button type="button" @click="removeBulkRow(rIdx)" title="Убрать строку" class="btn-danger p-1.5 rounded-lg">
+                                            <svg class="ico ico-sm"><use href="#i-close"/></svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Футер -->
+        <div class="px-5 py-3.5 border-t border-line surface-sub flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div>
+                <button x-show="adminBulkStep === 'review'" type="button" :disabled="adminBulkSaving" @click="adminBulkStep = 'input'; adminBulkError = ''" class="btn px-4 py-2 rounded-xl text-xs font-semibold">
+                    <svg class="ico ico-sm"><use href="#i-arrow-left"/></svg>
+                    <span>Назад</span>
+                </button>
+            </div>
+            <div class="flex items-center gap-2 ml-auto">
+                <button type="button" @click="closeBulkUsersModal()" :disabled="adminBulkSaving || adminBulkPreviewing" class="btn px-4 py-2 rounded-xl text-xs font-semibold">Отмена</button>
+                <button
+                    x-show="adminBulkStep === 'input'"
+                    type="button"
+                    @click="previewBulkUsers()"
+                    :disabled="adminBulkPreviewing || bulkInputLineCount() === 0"
+                    class="btn-primary-admin px-5 py-2 rounded-xl text-xs font-semibold"
+                    x-text="adminBulkPreviewing ? 'Проверяем...' : 'Проверить логины →'"
+                ></button>
+                <button
+                    x-show="adminBulkStep === 'review'"
+                    type="button"
+                    @click="submitBulkUsers()"
+                    :disabled="adminBulkSaving || adminBulkRows.length === 0 || adminBulkErrorCount > 0"
+                    class="btn-primary-admin px-5 py-2 rounded-xl text-xs font-semibold"
+                    x-text="adminBulkSaving ? 'Создаём...' : ('Создать аккаунты (' + adminBulkRows.length + ')')"
+                ></button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Одноразовая таблица паролей после массового создания -->
+<div data-block="modal-admin-bulk-result" x-show="adminBulkResultOpen" x-cloak class="modal-backdrop fixed inset-0 z-[66] flex items-center justify-center p-3 sm:p-4">
+    <div class="modal rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+        <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="pill-emerald w-9 h-9 rounded-xl flex items-center justify-center shrink-0">
+                    <svg class="ico"><use href="#i-check"/></svg>
+                </span>
+                <div class="min-w-0">
+                    <h3 class="text-base font-bold text-main leading-tight" x-text="'Создано пользователей: ' + adminBulkCreated.length"></h3>
+                    <p class="text-[11px] text-muted mt-0.5">Сохраните пароли сейчас — они не хранятся в открытом виде</p>
+                </div>
+            </div>
+            <button type="button" @click="closeBulkResultModal()" class="btn p-1.5 rounded-xl shrink-0" title="Закрыть">
+                <svg class="ico"><use href="#i-close"/></svg>
+            </button>
+        </div>
+
+        <div class="p-5 overflow-y-auto space-y-4 thin-scroll">
+            <div class="pill-amber rounded-xl px-3.5 py-2.5 text-xs leading-snug">
+                Эти пароли показываются <strong>только один раз</strong>. Скопируйте список или скачайте CSV до закрытия окна.
+            </div>
+
+            <div class="panel rounded-xl overflow-hidden">
+                <div class="overflow-x-auto max-h-[50vh] overflow-y-auto thin-scroll">
+                    <table class="adm-bulk-table">
+                        <thead>
+                            <tr>
+                                <th class="w-[40px] text-center">#</th>
+                                <th class="min-w-[180px]">Имя</th>
+                                <th class="min-w-[140px]">Логин</th>
+                                <th class="min-w-[160px]">Пароль</th>
+                                <th class="w-[52px]"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="(u, i) in adminBulkCreated" :key="'bk-res-' + u.id">
+                                <tr :class="i % 2 === 1 ? 'is-alt' : ''">
+                                    <td class="text-center font-mono text-xs text-muted" x-text="i + 1"></td>
+                                    <td class="font-medium text-main" x-text="u.display_name || '—'"></td>
+                                    <td class="font-mono font-semibold text-main select-all" x-text="u.username"></td>
+                                    <td class="font-mono font-bold text-main select-all tracking-wide" x-text="u.password"></td>
+                                    <td class="text-right">
+                                        <button type="button" @click="copyBulkRowCreds(u)" :class="copiedSku === u.password ? 'pill-emerald' : 'btn'" class="p-1.5 rounded-lg cursor-pointer" title="Скопировать логин и пароль">
+                                            <svg x-show="copiedSku !== u.password" class="ico ico-sm"><use href="#i-copy"/></svg>
+                                            <svg x-show="copiedSku === u.password" x-cloak class="ico ico-sm"><use href="#i-check"/></svg>
+                                        </button>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="px-5 py-3.5 border-t border-line surface-sub flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" @click="copyAllBulkCredentials()" class="btn-primary-admin px-4 py-2 rounded-xl text-xs font-semibold">
+                    <svg class="ico ico-sm"><use href="#i-copy"/></svg>
+                    <span>Скопировать всё</span>
+                </button>
+                <button type="button" @click="downloadBulkCredentialsCsv()" class="btn px-4 py-2 rounded-xl text-xs font-semibold">
+                    <svg class="ico ico-sm"><use href="#i-download"/></svg>
+                    <span>Скачать CSV</span>
+                </button>
+            </div>
+            <button type="button" @click="closeBulkResultModal()" class="btn px-5 py-2 rounded-xl text-xs font-semibold">Готово</button>
+        </div>
+    </div>
+</div>

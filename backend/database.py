@@ -166,6 +166,36 @@ def log_activity(
     )
 
 
+def log_admin_action(
+    conn: sqlite3.Connection,
+    action: str,
+    actor_username: str,
+    target_username: str = "",
+    details: str = "",
+    created_at: float | None = None,
+) -> None:
+    """Записывает действие администратора в admin_audit_log внутри текущей транзакции (без commit)."""
+    ts = time.time() if created_at is None else created_at
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO admin_audit_log (actor_username, target_username, action, details, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (actor_username or "system", target_username or "", action, details or "", ts),
+    )
+    cur.execute(
+        """
+        DELETE FROM admin_audit_log
+        WHERE id NOT IN (
+            SELECT id FROM admin_audit_log
+            ORDER BY id DESC
+            LIMIT 1000
+        )
+        """
+    )
+
+
 def init_db() -> None:
     conn = get_db()
     try:
@@ -302,11 +332,23 @@ def init_db() -> None:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_catalog_last_change ON catalog_pdfs(last_change_at DESC, id DESC)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_catalog_mtime ON catalog_pdfs(file_mtime DESC, id DESC)")
 
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS admin_audit_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            actor_username TEXT NOT NULL,
+            target_username TEXT NOT NULL DEFAULT '',
+            action TEXT NOT NULL,
+            details TEXT NOT NULL DEFAULT '',
+            created_at REAL NOT NULL
+        )
+        """)
+
         cur.execute("CREATE INDEX IF NOT EXISTS idx_activity_log_id ON activity_log(id DESC)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_activity_log_entity ON activity_log(entity_type, id DESC)")
         cur.execute(
             "CREATE INDEX IF NOT EXISTS idx_activity_log_recent ON activity_log(action, product_id, created_at DESC)"
         )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_admin_audit_id ON admin_audit_log(id DESC)")
 
         conn.commit()
     finally:
