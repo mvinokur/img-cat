@@ -1,0 +1,609 @@
+<div data-block="tab-analytics" x-show="activeTab === 'analytics' && can('tab.analytics')" x-cloak class="flex-1 flex flex-col">
+    <!-- Фиксированный тулбар Аналитики -->
+    <div class="sticky top-[74px] z-20 mx-3 lg:mx-5 mt-3">
+        <div class="dock rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <!-- Подвкладки -->
+            <div class="seg-rail inline-flex rounded-xl p-0.5 text-xs font-medium overflow-x-auto max-w-full">
+                <button type="button" @click="setAnalyticsSection('overview')" :class="analyticsSection === 'overview' ? 'seg-active-analytics' : 'seg-idle'" class="px-3 py-1 rounded-[9px] flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                    <svg class="ico ico-sm"><use href="#i-chart"/></svg>
+                    <span>Обзор</span>
+                </button>
+                <button type="button" @click="setAnalyticsSection('users')" :class="analyticsSection === 'users' ? 'seg-active-analytics' : 'seg-idle'" class="px-3 py-1 rounded-[9px] flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                    <svg class="ico ico-sm"><use href="#i-users"/></svg>
+                    <span>Пользователи</span>
+                </button>
+                <button type="button" @click="setAnalyticsSection('content')" :class="analyticsSection === 'content' ? 'seg-active-analytics' : 'seg-idle'" class="px-3 py-1 rounded-[9px] flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                    <svg class="ico ico-sm"><use href="#i-activity"/></svg>
+                    <span>Спрос</span>
+                </button>
+                <button type="button" @click="setAnalyticsSection('log')" :class="analyticsSection === 'log' ? 'seg-active-analytics' : 'seg-idle'" class="px-3 py-1 rounded-[9px] flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                    <svg class="ico ico-sm"><use href="#i-archive"/></svg>
+                    <span>Лог и архивы</span>
+                </button>
+            </div>
+
+            <!-- Период -->
+            <div class="seg-rail inline-flex rounded-xl p-0.5 text-xs font-medium shrink-0">
+                <button type="button" @click="setAnalyticsPeriod('today')" :class="analyticsPeriod === 'today' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Сегодня</button>
+                <button type="button" @click="setAnalyticsPeriod('7d')" :class="analyticsPeriod === '7d' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">7 дн.</button>
+                <button type="button" @click="setAnalyticsPeriod('30d')" :class="analyticsPeriod === '30d' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">30 дн.</button>
+                <button type="button" @click="setAnalyticsPeriod('90d')" :class="analyticsPeriod === '90d' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">90 дн.</button>
+                <button type="button" @click="setAnalyticsPeriod('all')" :class="analyticsPeriod === 'all' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer">Всё</button>
+                <button type="button" @click="setAnalyticsPeriod('custom')" :class="analyticsPeriod === 'custom' ? 'seg-active' : 'seg-idle'" class="px-2.5 py-1 rounded-[9px] cursor-pointer inline-flex items-center gap-1" title="Произвольный диапазон дат">
+                    <svg class="ico ico-sm"><use href="#i-calendar"/></svg>
+                    <span>Даты</span>
+                </button>
+            </div>
+            <div x-show="analyticsPeriod === 'custom'" x-cloak class="inline-flex items-center gap-1.5 text-xs">
+                <input type="date" x-model="analyticsDateFrom" @change="applyAnalyticsCustomDates()" class="input input-analytics rounded-xl px-2 py-1 text-xs font-mono" aria-label="Дата начала">
+                <span class="text-muted">—</span>
+                <input type="date" x-model="analyticsDateTo" @change="applyAnalyticsCustomDates()" class="input input-analytics rounded-xl px-2 py-1 text-xs font-mono" aria-label="Дата окончания">
+            </div>
+
+            <!-- Фильтр ролей + экспорт + обновить -->
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button
+                    type="button"
+                    @click="toggleAnalyticsExcludeStaff()"
+                    :class="analyticsExcludeStaff ? 'seg-active-analytics' : 'btn'"
+                    class="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    :title="analyticsExcludeStaff ? 'Скрыты дизайнеры и superadmin (нажмите, чтобы показать всех)' : 'Показаны все роли (нажмите, чтобы оставить только менеджеров)'"
+                >
+                    <span x-text="analyticsExcludeStaff ? 'Только менеджеры' : 'Все роли'"></span>
+                </button>
+
+                <button x-show="can('analytics.export')" type="button" @click="exportAnalytics('csv')" :disabled="analyticsExporting" class="btn px-2.5 py-1.5 rounded-xl text-xs font-semibold" title="Скачать события за период в CSV">
+                    <svg class="ico ico-sm"><use href="#i-download"/></svg>
+                    <span>CSV</span>
+                </button>
+                <button x-show="can('analytics.export')" type="button" @click="exportAnalytics('xlsx')" :disabled="analyticsExporting" class="btn-primary-analytics px-3 py-1.5 rounded-xl text-xs font-semibold" title="Скачать многолистовой отчёт в Excel (.xlsx)">
+                    <svg class="ico ico-sm"><use href="#i-download"/></svg>
+                    <span>Excel</span>
+                </button>
+
+                <button type="button" @click="refreshAnalyticsCurrent()" :disabled="analyticsLoading" class="btn p-1.5 rounded-xl" title="Обновить">
+                    <span :class="analyticsLoading ? 'animate-spin inline-flex' : 'inline-flex'">
+                        <svg class="ico ico-sm"><use href="#i-refresh"/></svg>
+                    </span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Основное содержимое -->
+    <div class="w-full px-3 lg:px-5 pt-4 pb-10 flex-1 flex flex-col gap-4">
+        <p x-show="analyticsError" x-cloak class="pill-rose rounded-2xl px-4 py-3 text-xs sm:text-sm" x-text="analyticsError"></p>
+
+        <!-- ==================== 1. ОБЗОР ==================== -->
+        <div x-show="analyticsSection === 'overview'" class="space-y-4">
+            <div x-show="analyticsLoading && !analyticsOverview" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                <div class="h-20 rounded-2xl skeleton"></div>
+                <div class="h-20 rounded-2xl skeleton"></div>
+                <div class="h-20 rounded-2xl skeleton"></div>
+                <div class="h-20 rounded-2xl skeleton"></div>
+                <div class="h-20 rounded-2xl skeleton"></div>
+                <div class="h-20 rounded-2xl skeleton"></div>
+            </div>
+
+            <template x-if="analyticsOverview">
+                <div class="space-y-4">
+                    <!-- KPI -->
+                    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                        <div class="stat-tile-analytics rounded-2xl px-3.5 py-3">
+                            <div class="text-[10px] uppercase tracking-wider font-semibold" style="color: var(--anl-ink)">Событий</div>
+                            <div class="font-mono text-xl font-bold text-main mt-0.5 tabular-nums" x-text="analyticsOverview.kpi.total_events"></div>
+                            <div class="text-[10.5px] text-muted mt-0.5 truncate" x-text="analyticsOverview.range_label"></div>
+                        </div>
+                        <div class="panel rounded-2xl px-3.5 py-3">
+                            <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Активных польз.</div>
+                            <div class="font-mono text-xl font-bold text-main mt-0.5 tabular-nums" x-text="analyticsOverview.kpi.active_users"></div>
+                            <div class="text-[10.5px] text-muted mt-0.5" x-text="'входов: ' + analyticsOverview.kpi.logins"></div>
+                        </div>
+                        <div class="panel rounded-2xl px-3.5 py-3">
+                            <div class="text-[10px] uppercase tracking-wider text-photo font-semibold">Фото</div>
+                            <div class="font-mono text-xl font-bold text-main mt-0.5 tabular-nums" x-text="analyticsOverview.kpi.photo_downloads + analyticsOverview.kpi.photo_zips"></div>
+                            <div class="text-[10.5px] text-muted mt-0.5 font-mono" x-text="'просм. ' + analyticsOverview.kpi.photo_views + ' · ZIP ' + analyticsOverview.kpi.photo_zips"></div>
+                        </div>
+                        <div class="panel rounded-2xl px-3.5 py-3">
+                            <div class="text-[10px] uppercase tracking-wider text-pdf font-semibold">Каталоги PDF</div>
+                            <div class="font-mono text-xl font-bold text-main mt-0.5 tabular-nums" x-text="analyticsOverview.kpi.catalog_downloads + analyticsOverview.kpi.full_catalog_downloads + analyticsOverview.kpi.catalog_zips"></div>
+                            <div class="text-[10.5px] text-muted mt-0.5 font-mono" x-text="'просм. ' + analyticsOverview.kpi.catalog_views + ' · полн. ' + analyticsOverview.kpi.full_catalog_downloads"></div>
+                        </div>
+                        <div class="panel rounded-2xl px-3.5 py-3">
+                            <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Поиски</div>
+                            <div class="font-mono text-xl font-bold text-main mt-0.5 tabular-nums" x-text="analyticsOverview.kpi.searches"></div>
+                            <div class="text-[10.5px] text-muted mt-0.5 font-mono" x-text="'пропущено арт.: ' + analyticsOverview.kpi.search_misses"></div>
+                        </div>
+                        <div class="panel rounded-2xl px-3.5 py-3">
+                            <div class="text-[10px] uppercase tracking-wider font-semibold" style="color: var(--dec-ink)">Декодер</div>
+                            <div class="font-mono text-xl font-bold text-main mt-0.5 tabular-nums" x-text="analyticsOverview.kpi.decoder_success_rate !== null ? (analyticsOverview.kpi.decoder_success_rate + '%') : '—'"></div>
+                            <div class="text-[10.5px] text-muted mt-0.5 font-mono" x-text="'ок ' + analyticsOverview.kpi.decoder_ok + ' · мимо ' + analyticsOverview.kpi.decoder_miss"></div>
+                        </div>
+                    </div>
+
+                    <!-- График по дням + Разбивка событий -->
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                        <div class="panel rounded-2xl p-4 sm:p-5 lg:col-span-2 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h3 class="text-sm font-bold text-main">Активность по дням</h3>
+                                    <p class="text-[11px] text-muted">Наведите на столбик, чтобы увидеть разбивку за день</p>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-3 text-[11px] text-sub">
+                                    <span class="inline-flex items-center gap-1.5"><span class="anl-legend-dot is-views"></span>Просмотры</span>
+                                    <span class="inline-flex items-center gap-1.5"><span class="anl-legend-dot is-dl"></span>Скач. / ZIP</span>
+                                    <span class="inline-flex items-center gap-1.5"><span class="anl-legend-dot is-dec"></span>Декодер</span>
+                                    <span class="inline-flex items-center gap-1.5"><span class="anl-legend-dot is-other"></span>Входы / поиск</span>
+                                </div>
+                            </div>
+
+                            <div class="anl-chart-wrap thin-scroll">
+                                <svg :viewBox="'0 0 ' + analyticsChartData.W + ' ' + analyticsChartData.H" class="anl-chart-svg" role="img" aria-label="График активности по дням">
+                                    <template x-for="t in analyticsChartData.ticks" :key="'yt-' + t.val">
+                                        <g>
+                                            <line :x1="analyticsChartData.padL" :x2="analyticsChartData.W - analyticsChartData.padR" :y1="t.y" :y2="t.y" class="anl-chart-grid"></line>
+                                            <text :x="analyticsChartData.padL - 6" :y="t.y + 3" text-anchor="end" class="anl-chart-axis-text" x-text="t.val"></text>
+                                        </g>
+                                    </template>
+                                    <template x-for="b in analyticsChartData.bars" :key="'bar-' + b.key">
+                                        <g class="anl-bar-group">
+                                            <title x-text="b.tooltip"></title>
+                                            <rect :x="b.hitX" :y="b.padT" :width="b.hitW" :height="b.plotH" fill="transparent" class="anl-bar-hit"></rect>
+                                            <template x-for="(sg, si) in b.segs" :key="'sg-' + b.key + '-' + si">
+                                                <rect :x="sg.x" :y="sg.y" :width="sg.w" :height="sg.h" rx="2" :class="sg.cls"></rect>
+                                            </template>
+                                            <text x-show="b.label" :x="b.labelX" :y="b.labelY" text-anchor="middle" class="anl-chart-axis-text" x-text="b.label"></text>
+                                        </g>
+                                    </template>
+                                    <text x-show="!analyticsChartData.hasData" :x="analyticsChartData.W / 2" :y="analyticsChartData.H / 2" text-anchor="middle" class="anl-chart-axis-text">Нет событий за выбранный период</text>
+                                </svg>
+                            </div>
+                        </div>
+
+                        <!-- Разбивка действий -->
+                        <div class="panel rounded-2xl p-4 sm:p-5 space-y-3">
+                            <h3 class="text-sm font-bold text-main">Типы действий</h3>
+                            <div x-show="analyticsOverview.breakdown.length === 0" class="text-xs text-muted py-6 text-center">Данных пока нет.</div>
+                            <div class="space-y-2.5 max-h-[240px] overflow-y-auto thin-scroll pr-1">
+                                <template x-for="item in analyticsOverview.breakdown" :key="'br-' + item.event_type">
+                                    <div class="space-y-1 text-xs">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="text-sub truncate" x-text="item.label"></span>
+                                            <span class="font-mono text-main font-semibold shrink-0" x-text="item.count + ' (' + item.share + '%)'"></span>
+                                        </div>
+                                        <div class="anl-progress-track">
+                                            <div class="anl-progress-fill" :style="'width:' + Math.max(2, item.share) + '%'"></div>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Топ-8 фото и PDF -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div class="panel rounded-2xl p-4 sm:p-5 space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <h3 class="text-sm font-bold text-main">Популярные фото (артикулы)</h3>
+                                <button type="button" @click="setAnalyticsSection('content')" class="text-xs font-semibold hover:underline cursor-pointer" style="color: var(--anl-ink)">Подробнее →</button>
+                            </div>
+                            <div x-show="analyticsOverview.top_photos.length === 0" class="text-xs text-muted py-4 text-center">За период нет обращений к фото.</div>
+                            <div class="divide-y divide-line text-xs">
+                                <template x-for="(p, idx) in analyticsOverview.top_photos" :key="'ovp-' + p.sku">
+                                    <div class="py-2 flex items-center justify-between gap-2">
+                                        <div class="flex items-center gap-2 min-w-0">
+                                            <span class="font-mono text-muted w-5 text-right shrink-0" x-text="idx + 1"></span>
+                                            <button type="button" @click="copySku(p.sku)" class="font-mono font-semibold text-main hover:underline truncate cursor-pointer" x-text="p.sku"></button>
+                                        </div>
+                                        <span class="pill-sky font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md shrink-0" x-text="p.total"></span>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+
+                        <div class="panel rounded-2xl p-4 sm:p-5 space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <h3 class="text-sm font-bold text-main">Популярные PDF-каталоги</h3>
+                                <button type="button" @click="setAnalyticsSection('content')" class="text-xs font-semibold hover:underline cursor-pointer" style="color: var(--anl-ink)">Подробнее →</button>
+                            </div>
+                            <div x-show="analyticsOverview.top_catalogs.length === 0" class="text-xs text-muted py-4 text-center">За период нет обращений к PDF.</div>
+                            <div class="divide-y divide-line text-xs">
+                                <template x-for="(c, idx) in analyticsOverview.top_catalogs" :key="'ovc-' + c.series">
+                                    <div class="py-2 flex items-center justify-between gap-2">
+                                        <div class="flex items-center gap-2 min-w-0">
+                                            <span class="font-mono text-muted w-5 text-right shrink-0" x-text="idx + 1"></span>
+                                            <span class="font-mono font-semibold text-main truncate" x-text="c.series"></span>
+                                        </div>
+                                        <span class="pill-rose font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md shrink-0" x-text="c.total"></span>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Статус автоархивации (30 декабря) -->
+                    <div class="panel rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <span class="inline-flex items-center gap-1.5 font-semibold text-main">
+                                <svg class="ico ico-sm" style="color: var(--anl-ink)"><use href="#i-calendar"/></svg>
+                                <span>Автоархив и очистка (&gt;12 мес.):</span>
+                                <span class="font-mono" x-text="analyticsOverview.archive_status.next_run_date"></span>
+                            </span>
+                            <span class="text-muted font-mono" x-text="'в базе: ' + analyticsOverview.archive_status.total_stored_events + ' событий'"></span>
+                            <span x-show="analyticsOverview.archive_status.last_archive" class="pill-emerald px-2 py-0.5 rounded-md font-medium" x-text="'посл. архив: ' + formatDateOnly(analyticsOverview.archive_status.last_archive?.created_at)"></span>
+                            <span x-show="!analyticsOverview.openpyxl_available" class="pill-amber px-2 py-0.5 rounded-md font-medium">openpyxl не установлен (доступен CSV)</span>
+                        </div>
+                        <button type="button" @click="setAnalyticsSection('log')" class="btn px-3 py-1.5 rounded-xl text-xs font-semibold">Управление архивами →</button>
+                    </div>
+                </div>
+            </template>
+        </div>
+
+        <!-- ==================== 2. ПОЛЬЗОВАТЕЛИ ==================== -->
+        <div x-show="analyticsSection === 'users'" x-cloak class="panel rounded-2xl overflow-hidden">
+            <div class="px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="font-bold uppercase tracking-[0.06em] text-muted">Активность сотрудников</span>
+                <span class="text-muted">Клик по логину откроет его события в журнале</span>
+            </div>
+            <div x-show="analyticsLoading && analyticsUsers.length === 0" class="p-6 space-y-2">
+                <div class="h-9 rounded-xl skeleton"></div>
+                <div class="h-9 rounded-xl skeleton"></div>
+            </div>
+            <div x-show="!analyticsLoading && analyticsUsers.length === 0" class="p-10 text-center text-xs text-muted">Пользователи не найдены.</div>
+            <div x-show="analyticsUsers.length > 0" class="overflow-x-auto thin-scroll">
+                <table class="anl-table">
+                    <thead>
+                        <tr>
+                            <th class="min-w-[180px]">Пользователь</th>
+                            <th class="w-[130px]">Посл. вход</th>
+                            <th class="is-num">Всего</th>
+                            <th class="is-num">Вход</th>
+                            <th class="is-num">Ф.просм</th>
+                            <th class="is-num">Ф.скач</th>
+                            <th class="is-num">Ф.ZIP</th>
+                            <th class="is-num">PDF просм</th>
+                            <th class="is-num">PDF скач</th>
+                            <th class="is-num">PDF ZIP</th>
+                            <th class="is-num">Поиск</th>
+                            <th class="is-num">Дек. ок</th>
+                            <th class="is-num">Дек. мимо</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <template x-for="(u, idx) in analyticsUsers" :key="'au-' + u.username">
+                            <tr :class="[idx % 2 === 1 ? 'is-alt' : '', u.total_events === 0 ? 'is-muted-row' : ''].join(' ')">
+                                <td>
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <button type="button" @click="filterAnalyticsByUser(u.username)" class="font-semibold text-main hover:underline cursor-pointer" x-text="u.display_name || u.username"></button>
+                                        <span x-show="u.is_superadmin" class="pill-amber text-[10px] font-semibold px-1.5 py-0.5 rounded">Super</span>
+                                        <span x-show="u.is_designer" class="pill-violet text-[10px] font-semibold px-1.5 py-0.5 rounded">Диз.</span>
+                                        <span x-show="u.is_deleted" class="pill-rose text-[10px] font-semibold px-1.5 py-0.5 rounded">Удалён</span>
+                                        <span x-show="!u.is_deleted && !u.is_active" class="pill-slate text-[10px] font-semibold px-1.5 py-0.5 rounded">Откл.</span>
+                                    </div>
+                                    <div class="font-mono text-[10.5px] text-muted" x-text="u.username"></div>
+                                </td>
+                                <td class="font-mono text-[11px] text-sub whitespace-nowrap" x-text="u.last_login_at ? formatShortDate(u.last_login_at) : '—'"></td>
+                                <td class="is-num font-mono font-bold text-main" x-text="u.total_events"></td>
+                                <td class="is-num font-mono text-muted" x-text="u.logins"></td>
+                                <td class="is-num font-mono text-sub" x-text="u.photo_views"></td>
+                                <td class="is-num font-mono text-sub" x-text="u.photo_downloads"></td>
+                                <td class="is-num font-mono text-sub" x-text="u.photo_zips"></td>
+                                <td class="is-num font-mono text-sub" x-text="u.catalog_views"></td>
+                                <td class="is-num font-mono text-sub" x-text="u.catalog_downloads"></td>
+                                <td class="is-num font-mono text-sub" x-text="u.catalog_zips"></td>
+                                <td class="is-num font-mono text-sub" x-text="u.searches"></td>
+                                <td class="is-num font-mono text-sub" x-text="u.decoder_ok"></td>
+                                <td class="is-num font-mono" :class="u.decoder_miss > 0 ? 'text-amber font-semibold' : 'text-muted'" x-text="u.decoder_miss"></td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ==================== 3. КОНТЕНТ И СПРОС ==================== -->
+        <div x-show="analyticsSection === 'content'" x-cloak class="space-y-4">
+            <div x-show="analyticsLoading && !analyticsContent" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div class="h-48 rounded-2xl skeleton"></div>
+                <div class="h-48 rounded-2xl skeleton"></div>
+            </div>
+
+            <template x-if="analyticsContent">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <!-- Топ фото -->
+                    <div class="panel rounded-2xl overflow-hidden">
+                        <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+                            <h3 class="text-xs font-bold uppercase tracking-[0.06em] text-muted">Топ фото (артикулы)</h3>
+                            <span class="font-mono text-[11px] text-muted" x-text="analyticsContent.top_photos.length"></span>
+                        </div>
+                        <div x-show="analyticsContent.top_photos.length === 0" class="p-6 text-xs text-muted text-center">Данных нет.</div>
+                        <div x-show="analyticsContent.top_photos.length > 0" class="overflow-x-auto max-h-80 overflow-y-auto thin-scroll">
+                            <table class="anl-table">
+                                <thead><tr><th>Артикул</th><th class="is-num">Просм.</th><th class="is-num">Скач.</th><th class="is-num">ZIP</th><th class="is-num">Всего</th></tr></thead>
+                                <tbody>
+                                    <template x-for="(p, i) in analyticsContent.top_photos" :key="'cp-' + p.sku">
+                                        <tr :class="i % 2 === 1 ? 'is-alt' : ''">
+                                            <td class="font-mono font-semibold text-main"><button type="button" @click="copySku(p.sku)" class="hover:underline cursor-pointer" x-text="p.sku"></button></td>
+                                            <td class="is-num font-mono text-sub" x-text="p.views"></td>
+                                            <td class="is-num font-mono text-sub" x-text="p.downloads"></td>
+                                            <td class="is-num font-mono text-sub" x-text="p.zip_adds"></td>
+                                            <td class="is-num font-mono font-bold text-main" x-text="p.total"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Топ PDF -->
+                    <div class="panel rounded-2xl overflow-hidden">
+                        <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+                            <h3 class="text-xs font-bold uppercase tracking-[0.06em] text-muted">Топ PDF-каталогов</h3>
+                            <span class="font-mono text-[11px] text-muted" x-text="analyticsContent.top_catalogs.length"></span>
+                        </div>
+                        <div x-show="analyticsContent.top_catalogs.length === 0" class="p-6 text-xs text-muted text-center">Данных нет.</div>
+                        <div x-show="analyticsContent.top_catalogs.length > 0" class="overflow-x-auto max-h-80 overflow-y-auto thin-scroll">
+                            <table class="anl-table">
+                                <thead><tr><th>Серия</th><th>Раздел</th><th class="is-num">Просм.</th><th class="is-num">Скач.</th><th class="is-num">ZIP</th><th class="is-num">Всего</th></tr></thead>
+                                <tbody>
+                                    <template x-for="(c, i) in analyticsContent.top_catalogs" :key="'cc-' + c.series">
+                                        <tr :class="i % 2 === 1 ? 'is-alt' : ''">
+                                            <td class="font-mono font-semibold text-main" x-text="c.series"></td>
+                                            <td class="text-muted text-[11.5px] truncate max-w-[160px]" x-text="c.section || '—'"></td>
+                                            <td class="is-num font-mono text-sub" x-text="c.views"></td>
+                                            <td class="is-num font-mono text-sub" x-text="c.downloads"></td>
+                                            <td class="is-num font-mono text-sub" x-text="c.zip_adds"></td>
+                                            <td class="is-num font-mono font-bold text-main" x-text="c.total"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Промахи декодера -->
+                    <div class="panel rounded-2xl overflow-hidden">
+                        <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+                            <h3 class="text-xs font-bold uppercase tracking-[0.06em] text-muted">Промахи декодера (не найдено)</h3>
+                            <span class="pill-amber text-[10px] font-mono font-semibold px-2 py-0.5 rounded" x-text="analyticsContent.decoder_misses.length"></span>
+                        </div>
+                        <div x-show="analyticsContent.decoder_misses.length === 0" class="p-6 text-xs text-muted text-center">Промахов декодера за период нет.</div>
+                        <div x-show="analyticsContent.decoder_misses.length > 0" class="overflow-x-auto max-h-72 overflow-y-auto thin-scroll">
+                            <table class="anl-table">
+                                <thead><tr><th>Артикул / ввод</th><th class="is-num">Раз</th><th class="is-num">Последний</th></tr></thead>
+                                <tbody>
+                                    <template x-for="(m, i) in analyticsContent.decoder_misses" :key="'dm-' + m.query">
+                                        <tr :class="i % 2 === 1 ? 'is-alt' : ''">
+                                            <td class="font-mono font-semibold text-main"><button type="button" @click="copySku(m.query)" class="hover:underline cursor-pointer text-left break-all" x-text="m.query"></button></td>
+                                            <td class="is-num font-mono font-bold text-amber" x-text="m.count"></td>
+                                            <td class="is-num font-mono text-[11px] text-muted whitespace-nowrap" x-text="formatShortDate(m.last_at)"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Ненайденные артикулы из поиска по списку -->
+                    <div class="panel rounded-2xl overflow-hidden">
+                        <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+                            <h3 class="text-xs font-bold uppercase tracking-[0.06em] text-muted">Ненайденные артикулы (из списков)</h3>
+                            <span class="pill-rose text-[10px] font-mono font-semibold px-2 py-0.5 rounded" x-text="analyticsContent.search_misses.length"></span>
+                        </div>
+                        <div x-show="analyticsContent.search_misses.length === 0" class="p-6 text-xs text-muted text-center">Пропущенных артикулов пока нет.</div>
+                        <div x-show="analyticsContent.search_misses.length > 0" class="overflow-x-auto max-h-72 overflow-y-auto thin-scroll">
+                            <table class="anl-table">
+                                <thead><tr><th>Артикул</th><th class="is-num">Раз</th><th class="is-num">Последний</th></tr></thead>
+                                <tbody>
+                                    <template x-for="(sm, i) in analyticsContent.search_misses" :key="'sm-' + sm.query">
+                                        <tr :class="i % 2 === 1 ? 'is-alt' : ''">
+                                            <td class="font-mono font-semibold text-main"><button type="button" @click="copySku(sm.query)" class="hover:underline cursor-pointer text-left break-all" x-text="sm.query"></button></td>
+                                            <td class="is-num font-mono font-bold text-pdf" x-text="sm.count"></td>
+                                            <td class="is-num font-mono text-[11px] text-muted whitespace-nowrap" x-text="formatShortDate(sm.last_at)"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Популярные поиски -->
+                    <div class="panel rounded-2xl overflow-hidden">
+                        <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+                            <h3 class="text-xs font-bold uppercase tracking-[0.06em] text-muted">Популярные поиски</h3>
+                            <span class="font-mono text-[11px] text-muted" x-text="analyticsContent.top_searches.length"></span>
+                        </div>
+                        <div x-show="analyticsContent.top_searches.length === 0" class="p-6 text-xs text-muted text-center">Поисковых запросов нет.</div>
+                        <div x-show="analyticsContent.top_searches.length > 0" class="overflow-x-auto max-h-72 overflow-y-auto thin-scroll">
+                            <table class="anl-table">
+                                <thead><tr><th>Запрос</th><th>Раздел</th><th class="is-num">Раз</th></tr></thead>
+                                <tbody>
+                                    <template x-for="(sr, i) in analyticsContent.top_searches" :key="'sr-' + sr.kind + '-' + sr.query">
+                                        <tr :class="i % 2 === 1 ? 'is-alt' : ''">
+                                            <td class="font-mono text-main break-all" x-text="sr.query"></td>
+                                            <td><span :class="sr.kind === 'PDF' ? 'pill-rose' : 'pill-sky'" class="text-[10px] font-semibold px-1.5 py-0.5 rounded" x-text="sr.kind"></span></td>
+                                            <td class="is-num font-mono font-semibold text-main" x-text="sr.count"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Невостребованные PDF -->
+                    <div class="panel rounded-2xl overflow-hidden">
+                        <div class="px-4 py-3 border-b border-line flex items-center justify-between">
+                            <h3 class="text-xs font-bold uppercase tracking-[0.06em] text-muted">PDF без обращений за период</h3>
+                            <span class="pill-slate text-[10px] font-mono font-semibold px-2 py-0.5 rounded" x-text="analyticsContent.unused_catalogs_total"></span>
+                        </div>
+                        <div x-show="analyticsContent.unused_catalogs.length === 0" class="p-6 text-xs text-muted text-center">Все PDF-каталоги открывались хотя бы раз.</div>
+                        <div x-show="analyticsContent.unused_catalogs.length > 0" class="overflow-x-auto max-h-72 overflow-y-auto thin-scroll">
+                            <table class="anl-table">
+                                <thead><tr><th>Серия</th><th>Раздел</th><th class="is-num">Вес</th></tr></thead>
+                                <tbody>
+                                    <template x-for="(uc, i) in analyticsContent.unused_catalogs" :key="'uc-' + uc.id">
+                                        <tr :class="i % 2 === 1 ? 'is-alt' : ''">
+                                            <td class="font-mono font-semibold text-main" x-text="uc.series"></td>
+                                            <td class="text-muted text-[11.5px] truncate max-w-[180px]" x-text="uc.section"></td>
+                                            <td class="is-num font-mono text-[11px] text-muted whitespace-nowrap" x-text="uc.size_human"></td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </template>
+        </div>
+
+        <!-- ==================== 4. ЛОГ И АРХИВЫ ==================== -->
+        <div x-show="analyticsSection === 'log'" x-cloak class="space-y-4">
+            <!-- Карточка годовых архивов и расписания 30 декабря -->
+            <div class="panel rounded-2xl p-4 sm:p-5 space-y-4">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div class="space-y-1">
+                        <div class="flex items-center gap-2">
+                            <span class="brand-mark-analytics w-8 h-8 rounded-xl flex items-center justify-center shrink-0">
+                                <svg class="ico ico-sm"><use href="#i-archive"/></svg>
+                            </span>
+                            <h3 class="text-sm font-bold text-main">Годовые архивы и политика очистки</h3>
+                        </div>
+                        <p class="text-xs text-muted leading-relaxed">
+                            Каждый год <strong class="text-main">30 декабря</strong> сервер автоматически сохраняет полный снимок года (<code class="font-mono">.xlsx</code> и <code class="font-mono">.csv</code>) и только после проверки записи выгружает и удаляет события старше <strong class="text-main">12 месяцев</strong>.
+                        </p>
+                    </div>
+                    <button
+                        x-show="can('analytics.export')"
+                        type="button"
+                        @click="runManualAnalyticsArchive()"
+                        :disabled="analyticsArchiveRunning"
+                        class="btn-primary-analytics px-4 py-2 rounded-xl text-xs font-semibold shrink-0"
+                        x-text="analyticsArchiveRunning ? 'Сохраняем...' : 'Создать снимок сейчас'"
+                    ></button>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div class="surface-sub rounded-xl px-3.5 py-2.5">
+                        <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Следующий запуск</div>
+                        <div class="font-mono font-bold text-main mt-0.5" x-text="analyticsArchives?.next_run_date || '30.12'"></div>
+                    </div>
+                    <div class="surface-sub rounded-xl px-3.5 py-2.5">
+                        <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Срок хранения</div>
+                        <div class="font-mono font-bold text-main mt-0.5" x-text="(analyticsArchives?.retention_days || 365) + ' дн.'"></div>
+                    </div>
+                    <div class="surface-sub rounded-xl px-3.5 py-2.5">
+                        <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Событий в БД</div>
+                        <div class="font-mono font-bold text-main mt-0.5" x-text="analyticsArchives?.total_stored_events ?? '—'"></div>
+                    </div>
+                    <div class="surface-sub rounded-xl px-3.5 py-2.5">
+                        <div class="text-[10px] uppercase tracking-wider text-muted font-semibold">Самая ранняя запись</div>
+                        <div class="font-mono font-bold text-main mt-0.5" x-text="analyticsArchives?.oldest_event_at ? formatDateOnly(analyticsArchives.oldest_event_at) : '—'"></div>
+                    </div>
+                </div>
+
+                <div x-show="analyticsArchives?.items?.length > 0" class="overflow-x-auto thin-scroll border border-line rounded-xl">
+                    <table class="anl-table">
+                        <thead>
+                            <tr>
+                                <th>Дата</th>
+                                <th>Год</th>
+                                <th>Режим</th>
+                                <th>Статус</th>
+                                <th class="is-num">В снимке</th>
+                                <th class="is-num">Удалено</th>
+                                <th class="is-num">Размер</th>
+                                <th class="text-right">Файлы</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="(ar, i) in (analyticsArchives?.items || [])" :key="'ar-' + ar.id">
+                                <tr :class="i % 2 === 1 ? 'is-alt' : ''">
+                                    <td class="font-mono text-[11px] text-sub whitespace-nowrap" x-text="formatDateTime(ar.created_at)"></td>
+                                    <td class="font-mono font-bold text-main" x-text="ar.archive_year"></td>
+                                    <td><span :class="ar.trigger_mode === 'auto' ? 'pill-cyan' : 'pill-slate'" class="text-[10px] font-semibold px-2 py-0.5 rounded" x-text="ar.trigger_mode === 'auto' ? 'Авто (30.12)' : 'Вручную'"></span></td>
+                                    <td><span :class="ar.status === 'ok' ? 'pill-emerald' : 'pill-rose'" class="text-[10px] font-semibold px-2 py-0.5 rounded" x-text="ar.status === 'ok' ? 'Готово' : 'Ошибка'"></span></td>
+                                    <td class="is-num font-mono text-main" x-text="ar.exported_count"></td>
+                                    <td class="is-num font-mono text-muted" x-text="ar.pruned_count"></td>
+                                    <td class="is-num font-mono text-muted whitespace-nowrap" x-text="ar.size_human"></td>
+                                    <td class="text-right">
+                                        <div class="inline-flex items-center gap-1.5" x-show="can('analytics.export')">
+                                            <a x-show="ar.xlsx_exists" :href="analyticsArchiveDownloadUrl(ar.xlsx_filename)" class="pill-emerald text-[10.5px] font-semibold px-2 py-1 rounded-md hover:underline">XLSX</a>
+                                            <a x-show="ar.csv_exists" :href="analyticsArchiveDownloadUrl(ar.csv_filename)" class="btn text-[10.5px] font-semibold px-2 py-1 rounded-md">CSV</a>
+                                            <a x-show="ar.pruned_csv_exists" :href="analyticsArchiveDownloadUrl(ar.pruned_csv_filename)" class="pill-amber text-[10.5px] font-semibold px-2 py-1 rounded-md">Удал.</a>
+                                        </div>
+                                        <span x-show="!can('analytics.export')" class="text-[11px] text-muted">—</span>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+                <p x-show="analyticsArchives && analyticsArchives.items.length === 0" class="text-xs text-muted">Сохранённых архивов пока нет — первый автоматический запустится <span class="font-mono text-main" x-text="analyticsArchives?.next_run_date || '30.12'"></span>.</p>
+            </div>
+
+            <!-- Подробный журнал событий -->
+            <div class="panel rounded-2xl overflow-hidden">
+                <div class="px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select x-model="analyticsEventTypeFilter" @change="analyticsEventsOffset = 0; fetchAnalyticsEvents()" class="input input-analytics rounded-xl px-2.5 py-1.5 text-xs">
+                            <option value="">Все типы событий</option>
+                            <template x-for="et in analyticsEventTypes" :key="'etf-' + et.id">
+                                <option :value="et.id" x-text="et.label"></option>
+                            </template>
+                        </select>
+                        <input
+                            type="text"
+                            x-model="analyticsEventQuery"
+                            @input.debounce.250ms="analyticsEventsOffset = 0; fetchAnalyticsEvents()"
+                            placeholder="Поиск по артикулу, серии, имени..."
+                            class="input input-analytics rounded-xl px-3 py-1.5 text-xs w-56"
+                        >
+                        <span x-show="analyticsUserFilter" class="pill-cyan px-2 py-1 rounded-lg text-xs font-mono inline-flex items-center gap-1.5">
+                            <span x-text="'польз.: ' + analyticsUserFilter"></span>
+                            <button type="button" @click="analyticsUserFilter = ''; analyticsEventsOffset = 0; fetchAnalyticsEvents()" class="cursor-pointer font-bold">×</button>
+                        </span>
+                        <button x-show="analyticsEventTypeFilter || analyticsUserFilter || analyticsEventQuery" type="button" @click="clearAnalyticsEventFilters()" class="text-xs text-muted hover:underline cursor-pointer">Сбросить</button>
+                    </div>
+                    <span class="font-mono text-[11px] text-muted" x-text="'Найдено: ' + analyticsEventsTotal"></span>
+                </div>
+
+                <div x-show="!analyticsLoading && analyticsEvents.length === 0" class="p-10 text-center text-xs text-muted">События не найдены.</div>
+                <div x-show="analyticsEvents.length > 0" class="overflow-x-auto thin-scroll">
+                    <table class="anl-table">
+                        <thead>
+                            <tr>
+                                <th class="w-[140px]">Время</th>
+                                <th class="w-[160px]">Событие</th>
+                                <th class="w-[160px]">Пользователь</th>
+                                <th>Объект / запрос</th>
+                                <th class="w-[200px]">Детали</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <template x-for="(ev, idx) in analyticsEvents" :key="'ev-' + ev.id">
+                                <tr :class="idx % 2 === 1 ? 'is-alt' : ''">
+                                    <td class="font-mono text-[11px] text-muted whitespace-nowrap" x-text="formatDateTime(ev.created_at)"></td>
+                                    <td><span :class="analyticsEventBadgeClass(ev.event_type)" class="px-2 py-0.5 rounded-md font-semibold text-[10px] whitespace-nowrap" x-text="ev.event_label"></span></td>
+                                    <td>
+                                        <span class="font-mono font-semibold text-main text-xs" x-text="ev.username"></span>
+                                        <span x-show="ev.display_name" class="text-[11px] text-muted block truncate max-w-[150px]" x-text="ev.display_name"></span>
+                                    </td>
+                                    <td class="font-mono text-xs text-main break-all" x-text="ev.target_key || '—'"></td>
+                                    <td class="text-[11px] text-muted" x-text="ev.meta_short || '—'"></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div x-show="analyticsEventsTotal > analyticsEventsLimit" class="px-4 py-3 border-t border-line flex items-center justify-between text-xs">
+                    <span class="font-mono text-muted" x-text="(analyticsEventsOffset + 1) + '–' + Math.min(analyticsEventsOffset + analyticsEventsLimit, analyticsEventsTotal) + ' из ' + analyticsEventsTotal"></span>
+                    <div class="inline-flex gap-2">
+                        <button type="button" @click="analyticsEventsPagePrev()" :disabled="analyticsEventsOffset <= 0" class="btn px-3 py-1 rounded-lg text-xs">Назад</button>
+                        <button type="button" @click="analyticsEventsPageNext()" :disabled="analyticsEventsOffset + analyticsEventsLimit >= analyticsEventsTotal" class="btn px-3 py-1 rounded-lg text-xs">Вперёд</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

@@ -348,7 +348,45 @@ def init_db() -> None:
         cur.execute(
             "CREATE INDEX IF NOT EXISTS idx_activity_log_recent ON activity_log(action, product_id, created_at DESC)"
         )
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS usage_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_type TEXT NOT NULL,
+            user_id INTEGER,
+            username TEXT NOT NULL,
+            is_designer_snap INTEGER NOT NULL DEFAULT 0,
+            is_superadmin_snap INTEGER NOT NULL DEFAULT 0,
+            target_type TEXT NOT NULL DEFAULT '',
+            target_id INTEGER,
+            target_key TEXT NOT NULL DEFAULT '',
+            meta_json TEXT NOT NULL DEFAULT '',
+            created_at REAL NOT NULL
+        )
+        """)
+
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS analytics_archives (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            archive_year INTEGER NOT NULL,
+            trigger_mode TEXT NOT NULL DEFAULT 'auto',
+            status TEXT NOT NULL DEFAULT 'ok',
+            exported_count INTEGER NOT NULL DEFAULT 0,
+            pruned_count INTEGER NOT NULL DEFAULT 0,
+            xlsx_filename TEXT NOT NULL DEFAULT '',
+            csv_filename TEXT NOT NULL DEFAULT '',
+            pruned_csv_filename TEXT NOT NULL DEFAULT '',
+            total_size_bytes INTEGER NOT NULL DEFAULT 0,
+            details TEXT NOT NULL DEFAULT '',
+            created_at REAL NOT NULL
+        )
+        """)
+
         cur.execute("CREATE INDEX IF NOT EXISTS idx_admin_audit_id ON admin_audit_log(id DESC)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_usage_events_ts ON usage_events(created_at DESC)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_usage_events_type_ts ON usage_events(event_type, created_at DESC)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_usage_events_user_ts ON usage_events(user_id, created_at DESC)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_usage_events_target ON usage_events(event_type, target_key)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_analytics_archives_yr ON analytics_archives(archive_year DESC, id DESC)")
 
         conn.commit()
     finally:

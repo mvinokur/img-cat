@@ -3,9 +3,9 @@
         <div class="flex items-center gap-2.5 shrink-0 min-w-0">
             <button
                 type="button"
-                @click="activeTab === 'admin' ? resetAdminFilters() : (activeTab === 'decoder' ? resetDecoder() : (activeTab === 'catalog' ? resetCatalogFilters() : (activeTab === 'photos' ? resetFilters() : null)))"
-                :title="activeTab === 'decoder' ? 'Очистить декодер' : 'Сбросить фильтры'"
-                :class="activeTab === 'admin' ? 'brand-mark-admin' : (activeTab === 'decoder' ? 'brand-mark-decoder' : (activeTab === 'catalog' ? 'brand-mark-pdf' : 'brand-mark'))"
+                @click="activeTab === 'admin' ? resetAdminFilters() : (activeTab === 'analytics' ? refreshAnalyticsCurrent() : (activeTab === 'decoder' ? resetDecoder() : (activeTab === 'catalog' ? resetCatalogFilters() : (activeTab === 'photos' ? resetFilters() : null))))"
+                :title="activeTab === 'decoder' ? 'Очистить декодер' : (activeTab === 'analytics' ? 'Обновить аналитику' : 'Сбросить фильтры')"
+                :class="activeTab === 'admin' ? 'brand-mark-admin' : (activeTab === 'analytics' ? 'brand-mark-analytics' : (activeTab === 'decoder' ? 'brand-mark-decoder' : (activeTab === 'catalog' ? 'brand-mark-pdf' : 'brand-mark')))"
                 class="w-9 h-9 rounded-xl hidden sm:flex items-center justify-center shrink-0 cursor-pointer"
             >
                 <svg class="ico"><use href="#i-layers"/></svg>

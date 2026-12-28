@@ -22,6 +22,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 
+from analytics import record_usage_event
 from auth import require_perm
 from database import get_db
 
@@ -2650,21 +2651,64 @@ def decoder_meta(_: dict = Depends(require_perm("tab.decoder"))):
 
 
 @router.get("/suggest")
-def decoder_suggest(q: str = Query("", max_length=200), _: dict = Depends(require_perm("tab.decoder"))):
+def decoder_suggest(q: str = Query("", max_length=200), user: dict = Depends(require_perm("tab.decoder"))):
     if not _ensure_loaded():
         return {"available": False, "status": "unavailable", "segments": [], "next_hints": []}
-    return _build_suggest(q)
+    res = _build_suggest(q)
+    # Логируем только завершённый авто-финал (complete_terminal), без шума от набора символов
+    if res.get("status") == "complete_terminal" and res.get("decode") and res["decode"].get("ok"):
+        dec = res["decode"]
+        match = dec.get("match") or {}
+        record_usage_event(
+            "decoder_ok",
+            user,
+            target_type="decoder",
+            target_key=str(dec.get("canonical_sku") or res.get("normalized") or q),
+            meta={
+                "series": str(match.get("series") or ""),
+                "lookup": bool(dec.get("lookup_hits")),
+                "via": "auto",
+            },
+            dedupe_sec=6.0,
+        )
+    return res
 
 
 @router.get("/decode")
 def decoder_decode(
     q: str = Query("", max_length=200),
     encoder_id: str = Query("", max_length=200),
-    _: dict = Depends(require_perm("tab.decoder")),
+    user: dict = Depends(require_perm("tab.decoder")),
 ):
     if not _ensure_loaded():
         return {"available": False, "ok": False, "query": q}
-    return _decode_full(q, preferred_encoder_id=encoder_id)
+    res = _decode_full(q, preferred_encoder_id=encoder_id)
+    if (q or "").strip():
+        if res.get("ok"):
+            match = res.get("match") or {}
+            record_usage_event(
+                "decoder_ok",
+                user,
+                target_type="decoder",
+                target_key=str(res.get("canonical_sku") or res.get("normalized") or q),
+                meta={
+                    "series": str(match.get("series") or ""),
+                    "lookup": bool(res.get("lookup_hits")),
+                    "via": "enter",
+                },
+                dedupe_sec=4.0,
+            )
+        else:
+            partial = res.get("partial") or {}
+            record_usage_event(
+                "decoder_miss",
+                user,
+                target_type="decoder",
+                target_key=str(res.get("normalized") or q),
+                meta={"closest_series": str(partial.get("series") or "")},
+                dedupe_sec=4.0,
+            )
+    return res
 
 
 @router.get("/emoji")

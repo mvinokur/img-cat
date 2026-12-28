@@ -11,6 +11,7 @@ window.catalogApp = function () {
         window.createCatalogsSlice(),
         window.createCatalogMapSlice(),
         window.createDecoderSlice(),
+        window.createAnalyticsSlice(),
         window.createAdminSlice()
     ];
     for (const slice of slices) {

@@ -16,6 +16,8 @@ window.createPhotosSlice = function () {
         limit: (savedLimit === 96 ? 96 : 48),
         sortBy: 'sku',
         searchQuery: '',
+        _photoSearchTrackTimer: null,
+        _lastTrackedPhotoQuery: '',
         selectedCat1: '',
         selectedCat2: '',
         selectedCat3: '',
@@ -68,7 +70,35 @@ window.createPhotosSlice = function () {
         activeSkuList: '',
         unmatchedSkus: [],
 
+        _clearPhotoSearchTrack() {
+            if (this._photoSearchTrackTimer) {
+                clearTimeout(this._photoSearchTrackTimer);
+                this._photoSearchTrackTimer = null;
+            }
+            this._lastTrackedPhotoQuery = '';
+        },
+
+        _schedulePhotoSearchTrack(rawQuery, resultsCount) {
+            if (this._photoSearchTrackTimer) {
+                clearTimeout(this._photoSearchTrackTimer);
+                this._photoSearchTrackTimer = null;
+            }
+            const q = (rawQuery || '').trim();
+            if (q.length < 2) {
+                if (!q) this._lastTrackedPhotoQuery = '';
+                return;
+            }
+            this._photoSearchTrackTimer = setTimeout(() => {
+                this._photoSearchTrackTimer = null;
+                if ((this.searchQuery || '').trim() !== q || this.activeSkuList.trim()) return;
+                if (q.toUpperCase() === this._lastTrackedPhotoQuery) return;
+                this._lastTrackedPhotoQuery = q.toUpperCase();
+                this.trackEvent('photo_search', 'query', null, q, { mode: 'q', results_count: resultsCount });
+            }, 900);
+        },
+
         resetPhotosOnLogout() {
+            this._clearPhotoSearchTrack();
             this.products = [];
             this.totalProducts = 0;
             this.categoryTree = {};
@@ -221,6 +251,14 @@ window.createPhotosSlice = function () {
                 this.products = data.items || [];
                 this.totalProducts = data.total || 0;
                 this.unmatchedSkus = Array.isArray(data.unmatched_skus) ? data.unmatched_skus : [];
+                if (this.page === 1 && !this.activeSkuList.trim()) {
+                    this._schedulePhotoSearchTrack(this.searchQuery, this.totalProducts);
+                } else {
+                    if (this._photoSearchTrackTimer) {
+                        clearTimeout(this._photoSearchTrackTimer);
+                        this._photoSearchTrackTimer = null;
+                    }
+                }
             } catch (e) {
                 alert('Ошибка загрузки каталога: ' + e.message);
             } finally {
@@ -271,6 +309,7 @@ window.createPhotosSlice = function () {
         },
 
         resetFilters() {
+            this._clearPhotoSearchTrack();
             this.searchQuery = '';
             this.incompleteOnly = false;
             this.activeSkuList = '';
@@ -280,6 +319,7 @@ window.createPhotosSlice = function () {
         },
 
         applySkuList() {
+            this._clearPhotoSearchTrack();
             this.activeSkuList = this.skuListText;
             this.searchQuery = '';
             this.page = 1;
@@ -381,6 +421,9 @@ window.createPhotosSlice = function () {
             this.renameValue = prod.sku;
             const hasPng = (prod.angles || []).some(a => !!a.png_path);
             this.modalFormat = hasPng ? 'png' : 'jpg';
+            if (prod && prod.sku) {
+                this.trackEvent('photo_view', 'product', prod.id || null, prod.sku);
+            }
         },
 
         closeModal() {

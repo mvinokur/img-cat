@@ -6,8 +6,9 @@
 window.APP_TABS = [
     { id: 'photos',  label: 'Фото',    accent: 'photo',   icon: 'i-image',    perm: 'tab.photos' },
     { id: 'catalog', label: 'Каталог', accent: 'pdf',     icon: 'i-doc',      perm: 'tab.catalog' },
-    { id: 'decoder', label: 'Декодер', accent: 'decoder', icon: 'i-terminal', perm: 'tab.decoder' },
-    { id: 'admin',   label: 'Админка', accent: 'admin',   icon: 'i-shield',   perm: 'tab.admin' }
+    { id: 'decoder',   label: 'Декодер', accent: 'decoder',   icon: 'i-terminal', perm: 'tab.decoder' },
+    { id: 'analytics', label: 'Анализ',  accent: 'analytics', icon: 'i-chart',    perm: 'tab.analytics' },
+    { id: 'admin',     label: 'Админка', accent: 'admin',     icon: 'i-shield',   perm: 'tab.admin' }
 ];
 
 window.normalizeTheme = function (raw) {
@@ -42,6 +43,7 @@ window.createCoreSlice = function () {
         _decoderLoaded: false,
         _photosLoaded: false,
         _catalogsLoaded: false,
+        _analyticsLoaded: false,
         _adminLoaded: false,
 
         authChecked: false,
@@ -83,6 +85,31 @@ window.createCoreSlice = function () {
         copiedSku: '',
         toastMessage: '',
         _toastTimer: null,
+
+        trackEvent(eventType, targetType = '', targetId = null, targetKey = '', meta = null) {
+            if (!this.currentUser || !eventType) return;
+            const body = JSON.stringify({
+                event_type: eventType,
+                target_type: targetType || '',
+                target_id: targetId,
+                target_key: targetKey || '',
+                meta: meta || {}
+            });
+            try {
+                if (navigator.sendBeacon) {
+                    const blob = new Blob([body], { type: 'application/json' });
+                    if (navigator.sendBeacon('/api/analytics/event', blob)) return;
+                }
+            } catch {}
+            try {
+                fetch('/api/analytics/event', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body,
+                    keepalive: true
+                }).catch(() => {});
+            } catch {}
+        },
 
         can(permKey) {
             if (this.isSuperadmin) return true;
@@ -365,6 +392,9 @@ window.createCoreSlice = function () {
                     if (!this._decoderLoaded) await this.loadDecoderData();
                     else this.refreshDecoderTagline();
                     this.$nextTick(() => this.focusDecoderInput());
+                } else if (tab === 'analytics') {
+                    if (!this._analyticsLoaded) await this.loadAnalyticsData();
+                    else await this.refreshAnalyticsCurrent();
                 } else if (tab === 'admin') {
                     if (!this._adminLoaded) await this.loadAdminData();
                     else await this.refreshAdminCurrent();
@@ -440,10 +470,12 @@ window.createCoreSlice = function () {
             this.resetCatalogsOnLogout();
             this.resetCatalogMapOnLogout();
             this.resetDecoderOnLogout();
+            this.resetAnalyticsOnLogout();
             this.resetAdminOnLogout();
             this._photosLoaded = false;
             this._catalogsLoaded = false;
             this._decoderLoaded = false;
+            this._analyticsLoaded = false;
             this._adminLoaded = false;
         },
 
@@ -470,7 +502,9 @@ window.createCoreSlice = function () {
                 return;
             }
             if (!this.ensureAllowedTab()) return;
-            if (this.activeTab === 'admin') {
+            if (this.activeTab === 'analytics') {
+                await this.loadAnalyticsData();
+            } else if (this.activeTab === 'admin') {
                 await this.loadAdminData();
             } else if (this.activeTab === 'decoder') {
                 await this.loadDecoderData();

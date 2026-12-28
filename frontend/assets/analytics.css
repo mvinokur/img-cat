@@ -1,0 +1,185 @@
+/* ============================================================================
+ * frontend/assets/analytics.css — Стили вкладки «Анализ» (Этап 3).
+ * Плоская тема Light / нейтральная Dark на переменных из app.css (0 !important).
+ * ============================================================================ */
+
+:root,
+html[data-theme="light"] {
+    --anl-accent: #0e7490;
+    --anl-bg: #ecfeff;
+    --anl-border: #a5f3fc;
+    --anl-ink: #0e7490;
+    --anl-btn: #0e7490;
+    --anl-btn-hover: #155e75;
+
+    --anl-bar-views: #3b82f6;
+    --anl-bar-dl: #0d9488;
+    --anl-bar-dec: #7c3aed;
+    --anl-bar-other: #94a3b8;
+    --anl-grid: #e2e8f0;
+}
+
+html[data-theme="dark"] {
+    --anl-accent: #6ba8b5;
+    --anl-bg: #1f2e31;
+    --anl-border: #355056;
+    --anl-ink: #97c6cf;
+    --anl-btn: #356770;
+    --anl-btn-hover: #417c87;
+
+    --anl-bar-views: #5c8db8;
+    --anl-bar-dl: #59998a;
+    --anl-bar-dec: #8b7cb8;
+    --anl-bar-other: #626670;
+    --anl-grid: #2f2f34;
+}
+
+.tab-btn.is-active-analytics {
+    background: var(--anl-bg);
+    border-color: var(--anl-border);
+    color: var(--anl-ink);
+}
+
+.brand-mark-analytics {
+    background: var(--anl-bg);
+    border: 1px solid var(--anl-border);
+    color: var(--anl-ink);
+}
+
+.seg-active-analytics {
+    background: var(--anl-bg);
+    color: var(--anl-ink);
+    border: 1px solid var(--anl-border);
+}
+
+.btn-primary-analytics {
+    background: var(--anl-btn);
+    border: 1px solid var(--anl-btn);
+    color: #f4f4f5;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+}
+.btn-primary-analytics:hover:not(:disabled) {
+    background: var(--anl-btn-hover);
+    border-color: var(--anl-btn-hover);
+}
+.btn-primary-analytics:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.input-analytics:focus {
+    border-color: var(--anl-accent);
+}
+
+.stat-tile-analytics {
+    background: var(--anl-bg);
+    border: 1px solid var(--anl-border);
+}
+
+/* Таблицы аналитики */
+.anl-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 12.5px;
+}
+.anl-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface-2);
+    color: var(--ink-3);
+    border-bottom: 1.5px solid var(--border-strong);
+    padding: 9px 12px;
+    text-align: left;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+}
+.anl-table thead th.is-num {
+    text-align: right;
+}
+.anl-table tbody tr {
+    background: var(--zebra-a);
+}
+.anl-table tbody tr.is-alt {
+    background: var(--zebra-b);
+}
+.anl-table tbody tr.is-muted-row {
+    opacity: 0.62;
+}
+.anl-table tbody tr:hover {
+    background: var(--surface-hover);
+}
+.anl-table tbody td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+}
+.anl-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+.anl-table tbody td.is-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* SVG-график активности */
+.anl-chart-wrap {
+    width: 100%;
+    overflow-x: auto;
+}
+.anl-chart-svg {
+    display: block;
+    width: 100%;
+    min-width: 440px;
+    height: 220px;
+}
+.anl-chart-grid {
+    stroke: var(--anl-grid);
+    stroke-width: 1;
+}
+.anl-chart-axis-text {
+    fill: var(--ink-3);
+    font-size: 10px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+.anl-bar-views { fill: var(--anl-bar-views); }
+.anl-bar-dl    { fill: var(--anl-bar-dl); }
+.anl-bar-dec   { fill: var(--anl-bar-dec); }
+.anl-bar-other { fill: var(--anl-bar-other); }
+.anl-bar-group:hover rect.anl-bar-hit {
+    fill: var(--surface-hover);
+    opacity: 0.55;
+}
+.anl-legend-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+    display: inline-block;
+    flex-shrink: 0;
+}
+.anl-legend-dot.is-views { background: var(--anl-bar-views); }
+.anl-legend-dot.is-dl    { background: var(--anl-bar-dl); }
+.anl-legend-dot.is-dec   { background: var(--anl-bar-dec); }
+.anl-legend-dot.is-other { background: var(--anl-bar-other); }
+
+/* Горизонтальные шкалы распределения событий */
+.anl-progress-track {
+    height: 8px;
+    border-radius: 9999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    overflow: hidden;
+}
+.anl-progress-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background: var(--anl-accent);
+}

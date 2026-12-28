@@ -20,3 +20,12 @@ ZIP_TZ_OFFSET_HOURS = 0
 
 # Минимальный интервал (в секундах) между автоматическими проверками папки с PDF-каталогами.
 CATALOG_SYNC_COOLDOWN_SEC = 10
+
+# Настройки аналитики и ежегодной архивации (перед очисткой > 12 мес.)
+ANALYTICS_ARCHIVES_DIR = os.environ.get(
+    "ANALYTICS_ARCHIVES_DIR",
+    os.path.join(BASE_DIR, "data", "analytics-archives"),
+)
+ANALYTICS_RETENTION_DAYS = int(os.environ.get("ANALYTICS_RETENTION_DAYS", "365"))
+ANALYTICS_ARCHIVE_MONTH = int(os.environ.get("ANALYTICS_ARCHIVE_MONTH", "12"))
+ANALYTICS_ARCHIVE_DAY = int(os.environ.get("ANALYTICS_ARCHIVE_DAY", "30"))

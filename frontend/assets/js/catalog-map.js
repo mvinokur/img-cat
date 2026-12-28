@@ -92,6 +92,7 @@ window.createCatalogMapSlice = function () {
         async openCatalogMap() {
             this.hidePdfTooltip();
             this.catalogMapOpen = true;
+            this.trackEvent('catalog_map_open', 'catalog_map', null, 'Карта каталога', { view: this.catalogMapView || 'columns' });
             this.bindTableSecListeners();
             await this.fetchCatalogMap();
             this.$nextTick(() => {

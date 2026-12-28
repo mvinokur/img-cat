@@ -1032,7 +1032,8 @@ window.createAdminSlice = function () {
                 password_reset: 'Сброс пароля',
                 sessions_revoked: 'Сброс сессий',
                 user_deleted: 'Удалён',
-                catalogs_recounted: 'Пересчёт PDF'
+                catalogs_recounted: 'Пересчёт PDF',
+                analytics_archived: 'Архив аналитики'
             };
             return map[action] || action;
         },
@@ -1045,7 +1046,8 @@ window.createAdminSlice = function () {
                 password_reset: 'pill-amber',
                 sessions_revoked: 'pill-violet',
                 user_deleted: 'pill-rose',
-                catalogs_recounted: 'pill-cyan'
+                catalogs_recounted: 'pill-cyan',
+                analytics_archived: 'pill-cyan'
             };
             return map[action] || 'pill-slate';
         }

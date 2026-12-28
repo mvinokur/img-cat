@@ -15,6 +15,8 @@ window.createCatalogsSlice = function () {
         catalogLimit: (savedPdfLimit === 96 ? 96 : 48),
         catalogSort: 'name',
         catalogSearchQuery: '',
+        _catalogSearchTrackTimer: null,
+        _lastTrackedCatalogQuery: '',
         selectedSection: '',
         catalogSections: [],
         catalogPdfStats: {
@@ -58,7 +60,35 @@ window.createCatalogsSlice = function () {
         groupCatalogBySection: true,
         catalogExporting: false,
 
+        _clearCatalogSearchTrack() {
+            if (this._catalogSearchTrackTimer) {
+                clearTimeout(this._catalogSearchTrackTimer);
+                this._catalogSearchTrackTimer = null;
+            }
+            this._lastTrackedCatalogQuery = '';
+        },
+
+        _scheduleCatalogSearchTrack(rawQuery, resultsCount) {
+            if (this._catalogSearchTrackTimer) {
+                clearTimeout(this._catalogSearchTrackTimer);
+                this._catalogSearchTrackTimer = null;
+            }
+            const q = (rawQuery || '').trim();
+            if (q.length < 2) {
+                if (!q) this._lastTrackedCatalogQuery = '';
+                return;
+            }
+            this._catalogSearchTrackTimer = setTimeout(() => {
+                this._catalogSearchTrackTimer = null;
+                if ((this.catalogSearchQuery || '').trim() !== q) return;
+                if (q.toUpperCase() === this._lastTrackedCatalogQuery) return;
+                this._lastTrackedCatalogQuery = q.toUpperCase();
+                this.trackEvent('catalog_search', 'query', null, q, { results_count: resultsCount });
+            }, 900);
+        },
+
         resetCatalogsOnLogout() {
+            this._clearCatalogSearchTrack();
             this.catalogItems = [];
             this.totalCatalogs = 0;
             this.catalogSections = [];
@@ -145,6 +175,9 @@ window.createCatalogsSlice = function () {
                 const data = await res.json();
                 this.catalogItems = data.items || [];
                 this.totalCatalogs = data.total || 0;
+                if (this.catalogPage === 1) {
+                    this._scheduleCatalogSearchTrack(this.catalogSearchQuery, this.totalCatalogs);
+                }
             } catch (e) {
                 alert('Ошибка загрузки PDF-каталогов: ' + e.message);
             } finally {
@@ -189,6 +222,7 @@ window.createCatalogsSlice = function () {
         },
 
         resetCatalogFilters() {
+            this._clearCatalogSearchTrack();
             this.catalogSearchQuery = '';
             this.selectedSection = '';
             this.catalogPage = 1;
@@ -214,6 +248,9 @@ window.createCatalogsSlice = function () {
         openCatalogPreview(cat) {
             this.hidePdfTooltip();
             this.activeCatalog = cat;
+            if (cat && cat.series) {
+                this.trackEvent('catalog_view', 'catalog', cat.id || null, cat.series, { section: cat.section || '' });
+            }
         },
 
         closeCatalogPreview() {

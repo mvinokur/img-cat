@@ -20,8 +20,8 @@
                     <div x-show="activeCatalog.description" class="w-full text-[11px] text-sub leading-snug line-clamp-2 mt-0.5" :title="activeCatalog.description" x-text="activeCatalog.description"></div>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                    <a :href="catalogFileUrl(activeCatalog)" target="_blank" rel="noopener" class="btn px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap"><svg class="ico ico-sm"><use href="#i-external"/></svg> В новой вкладке</a>
-                    <a x-show="can('catalog.download')" :href="catalogFileUrl(activeCatalog)" :download="activeCatalog.download_name || activeCatalog.filename" class="btn px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap"><svg class="ico ico-sm"><use href="#i-download"/></svg> Скачать</a>
+                    <a :href="catalogFileUrl(activeCatalog)" target="_blank" rel="noopener" @click="trackEvent('catalog_view', 'catalog', activeCatalog.id, activeCatalog.series, { section: activeCatalog.section || '', via: 'new_tab' })" class="btn px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap"><svg class="ico ico-sm"><use href="#i-external"/></svg> В новой вкладке</a>
+                    <a x-show="can('catalog.download')" :href="catalogFileUrl(activeCatalog)" :download="activeCatalog.download_name || activeCatalog.filename" @click="trackEvent('catalog_download', 'catalog', activeCatalog.id, activeCatalog.series, { section: activeCatalog.section || '' })" class="btn px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap"><svg class="ico ico-sm"><use href="#i-download"/></svg> Скачать</a>
                     <button x-show="can('catalog.download')" @click="toggleCatalogInCart(activeCatalog)" :class="isCatalogInCart(activeCatalog.id) ? 'btn-primary-green' : 'btn-primary-pdf'" class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap">
                         <svg x-show="isCatalogInCart(activeCatalog.id)" class="ico ico-sm"><use href="#i-check"/></svg>
                         <svg x-show="!isCatalogInCart(activeCatalog.id)" class="ico ico-sm"><use href="#i-plus"/></svg>
@@ -219,7 +219,7 @@
 
             <div x-show="fullCatalog && !fullCatalog.exists && !fullCatalogLoading" class="pill-amber rounded-xl px-4 py-3 text-xs leading-relaxed space-y-1">
                 <div class="font-semibold">Файл полного каталога пока не загружен на сервер</div>
-                <p>Поместите <code class="font-mono">SPC-PNEUMATIC (Электронная версия).pdf</code> в папку <code class="font-mono">full-catalog/</code> рядом с <code class="font-mono">catalogs/</code> — файл подтянется автоматически (или нажмите «Обновить»).</p>
+                <p>Поместите <code class="font-mono">SPC-PNEUMATIC (Электронная версия).pdf</code> в папку <code class="font-mono">full-catalog/</code> рядом с <code class="font-mono">catalogs/</code> и нажмите «Синхронизировать».</p>
             </div>
 
             <p x-show="fullCatalogError" class="pill-amber text-xs rounded-xl px-3.5 py-2.5" x-text="fullCatalogError"></p>
@@ -263,7 +263,7 @@
             <div class="flex items-center gap-2 ml-auto">
                 <button type="button" @click="fullCatalogModalOpen = false" class="btn px-4 py-2 rounded-xl text-xs font-semibold">Закрыть</button>
                 <span x-show="fullCatalog && fullCatalog.exists && !can('catalog.download')" class="pill-amber px-3 py-2 rounded-xl text-xs font-medium">Скачивание ограничено правами</span>
-                <a x-show="fullCatalog && fullCatalog.exists && can('catalog.download')" :href="fullCatalogDownloadUrl()" :download="fullCatalog?.filename || 'SPC-PNEUMATIC (Электронная версия).pdf'" class="btn-primary-pdf px-5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap">
+                <a x-show="fullCatalog && fullCatalog.exists && can('catalog.download')" :href="fullCatalogDownloadUrl()" :download="fullCatalog?.filename || 'SPC-PNEUMATIC (Электронная версия).pdf'" @click="trackEvent('full_catalog_download', 'full_catalog', null, fullCatalog?.filename || 'SPC-PNEUMATIC', { pages: fullCatalog?.page_count ?? null, version_code: fullCatalog?.version_code || '' })" class="btn-primary-pdf px-5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap">
                     <svg class="ico ico-sm"><use href="#i-download"/></svg>
                     <span>Скачать PDF</span>
                     <span x-show="fullCatalog?.size_human" class="btn-counter font-mono text-[11px] px-1.5 py-0.5 rounded leading-none" x-text="(fullCatalog?.size_human || '') + (fullCatalog?.page_count != null ? ' · ' + fullCatalog.page_count + ' стр.' : '')"></span>

@@ -39,6 +39,13 @@ from catalogs import (
 from config import BASE_DIR, CATALOGS_DIR, FULL_CATALOG_DIR, ORIGINALS_DIR, THUMBS_DIR, ZIP_TZ_OFFSET_HOURS
 from database import get_db, init_db, log_activity
 from admin import router as admin_router
+from analytics import (
+    record_usage_event,
+    record_usage_events_batch,
+    router as analytics_router,
+    start_archive_scheduler,
+    stop_archive_scheduler,
+)
 from decoder import router as decoder_router
 from processor import (
     build_angle_rel_path,
@@ -55,12 +62,17 @@ async def lifespan(app: FastAPI):
     os.makedirs(CATALOGS_DIR, exist_ok=True)
     os.makedirs(FULL_CATALOG_DIR, exist_ok=True)
     init_db()
-    yield
+    start_archive_scheduler()
+    try:
+        yield
+    finally:
+        stop_archive_scheduler()
 
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(decoder_router)
 app.include_router(admin_router)
+app.include_router(analytics_router)
 
 os.makedirs(ORIGINALS_DIR, exist_ok=True)
 os.makedirs(THUMBS_DIR, exist_ok=True)
@@ -296,7 +308,7 @@ def get_products(
     sort: str = "sku",
     page: int = 1,
     limit: int = 48,
-    _: dict = Depends(require_perm("tab.photos")),
+    user: dict = Depends(require_perm("tab.photos")),
 ):
     page = max(1, page)
     limit = max(1, min(limit, 200))
@@ -388,6 +400,39 @@ def get_products(
         products = [dict(r) for r in cur.fetchall()]
 
         _attach_angles_batch(cur, products)
+
+        # Записываем явную выборку по списку артикулов (и ненайденные позиции)
+        if skus.strip() and page == 1:
+            sku_tokens = list(dict.fromkeys(
+                re.split(r'\s+', line.strip(), maxsplit=1)[0].strip().upper()
+                for line in re.split(r'[\r\n,;]+', skus)
+                if line.strip()
+            ))
+            if sku_tokens:
+                preview = ", ".join(sku_tokens[:5])
+                if len(sku_tokens) > 5:
+                    preview += f" (+{len(sku_tokens) - 5})"
+                record_usage_event(
+                    "photo_search",
+                    user,
+                    target_type="sku_list",
+                    target_key=preview,
+                    meta={"mode": "skus", "tokens_count": len(sku_tokens), "results_count": total},
+                    dedupe_sec=8.0,
+                )
+                if unmatched_skus:
+                    record_usage_events_batch(
+                        [
+                            {
+                                "event_type": "search_miss",
+                                "target_type": "sku",
+                                "target_key": miss,
+                            }
+                            for miss in unmatched_skus[:100]
+                        ],
+                        user=user,
+                        dedupe_sec=10.0,
+                    )
 
         return {
             "total": total,
@@ -1114,7 +1159,12 @@ def _is_safe_child(base_dir: str, rel_path: str) -> str | None:
     return full_path if os.path.exists(full_path) else None
 
 
-def _build_export_response(angle_ids: List[int], format_choice: str, group_by_sku: bool) -> StreamingResponse:
+def _build_export_response(
+    angle_ids: List[int],
+    format_choice: str,
+    group_by_sku: bool,
+    user: dict | None = None,
+) -> StreamingResponse:
     if not angle_ids:
         raise HTTPException(status_code=400, detail="Корзина пуста")
     if format_choice not in ("jpg", "png", "both"):
@@ -1160,6 +1210,21 @@ def _build_export_response(angle_ids: List[int], format_choice: str, group_by_sk
                 )
                 zs.add_path(full_path, arcname)
 
+    if user is not None and rows:
+        unique_skus = list(dict.fromkeys(r["sku"] for r in rows if r.get("sku")))
+        record_usage_event(
+            "photo_zip",
+            user,
+            target_type="photo_zip",
+            target_key=f"ZIP ({len(unique_skus)} серий, {len(rows)} рак.)",
+            meta={
+                "count": len(rows),
+                "series_count": len(unique_skus),
+                "format": format_choice,
+                "skus": unique_skus[:80],
+            },
+        )
+
     date_str = datetime.now().strftime("%Y-%m-%d")
     dl_name = f"catalog_{format_choice}_{date_str}.zip"
     return StreamingResponse(
@@ -1170,8 +1235,8 @@ def _build_export_response(angle_ids: List[int], format_choice: str, group_by_sk
 
 
 @app.post("/api/export")
-def export_cart(req: ExportRequest, _: dict = Depends(require_perm("photos.download"))):
-    return _build_export_response(req.angle_ids, req.format_choice, req.group_by_sku)
+def export_cart(req: ExportRequest, user: dict = Depends(require_perm("photos.download"))):
+    return _build_export_response(req.angle_ids, req.format_choice, req.group_by_sku, user=user)
 
 
 @app.post("/api/export/download")
@@ -1179,14 +1244,14 @@ def export_cart_form(
     angle_ids: str = Form("[]"),
     format_choice: str = Form("both"),
     group_by_sku: str = Form("true"),
-    _: dict = Depends(require_perm("photos.download")),
+    user: dict = Depends(require_perm("photos.download")),
 ):
     try:
         ids = [int(x) for x in json.loads(angle_ids)]
     except Exception:
         raise HTTPException(status_code=400, detail="Неверный список ракурсов")
     grouped = group_by_sku.lower() in ("true", "1", "yes", "on")
-    return _build_export_response(ids, format_choice, grouped)
+    return _build_export_response(ids, format_choice, grouped, user=user)
 
 
 # --- API PDF-каталогов ---
@@ -1493,7 +1558,7 @@ def validate_catalog_cart(req: CatalogCartValidateRequest, _: dict = Depends(req
 def export_catalogs_zip(
     catalog_ids: str = Form("[]"),
     group_by_section: str = Form("true"),
-    _: dict = Depends(require_perm("catalog.download")),
+    user: dict = Depends(require_perm("catalog.download")),
 ):
     try:
         ids = [int(x) for x in json.loads(catalog_ids)]
@@ -1545,6 +1610,18 @@ def export_catalogs_zip(
     if added_count == 0:
         raise HTTPException(status_code=404, detail="Выбранные PDF-файлы не найдены на диске")
 
+    unique_series = list(dict.fromkeys(r["series"] for r in rows if r.get("series")))
+    record_usage_event(
+        "catalog_zip",
+        user,
+        target_type="catalog_zip",
+        target_key=f"ZIP PDF ({added_count} шт.)",
+        meta={
+            "count": added_count,
+            "series": unique_series[:80],
+        },
+    )
+
     date_str = datetime.now().strftime("%Y-%m-%d")
     return StreamingResponse(
         zs,
@@ -1570,6 +1647,7 @@ def api_login(payload: LoginPayload, response: Response):
     if not user:
         raise HTTPException(status_code=401, detail="Неверный логин или пароль")
     set_session_cookie(response, user["username"], user["token_version"])
+    record_usage_event("login", user, target_type="auth", target_key=user["username"])
     return {"status": "ok", **serialize_user_for_client(user)}
 
 
