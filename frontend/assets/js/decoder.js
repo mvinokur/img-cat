@@ -49,6 +49,9 @@ window.splitDecoderCubes = function (raw) {
             if (buf.length > 0) {
                 tokens.push({ kind: 'cube', text: buf, display: buf, start: bufStart, end: i });
                 buf = '';
+            } else if (tokens.length > 0 && tokens[tokens.length - 1].kind === 'sep' && sepDisp === '-' && tokens[tokens.length - 1].display === '-') {
+                // Два дефиса подряд ("--") -> отображаем пустой пунктирный кубик пропуска между ними
+                tokens.push({ kind: 'cube', text: '', display: '', isEmptyBetweenSeps: true, start: i, end: i });
             }
             tokens.push({ kind: 'sep', text: ch, display: sepDisp, start: i, end: i + 1 });
             bufStart = i + 1;
@@ -90,15 +93,18 @@ window.createDecoderSlice = function () {
         decoderTaglinesPool: [],
         decoderCurrentTagline: '',
 
+        decoderAutoLockPending: false,
         decoderSuggest: {
             matched_series_count: 0,
             preview_series: [],
             segments: [],
             next_hints: [],
+            hint_groups: [],
             active_slot_prompt: '',
             expected_sep: '',
             auto_sep: '',
             sep_fix: null,
+            invalid_reason: '',
             can_finalize: false,
             has_lookup_hit: false,
             normalized: ''
@@ -206,10 +212,12 @@ window.createDecoderSlice = function () {
                 preview_series: [],
                 segments: [],
                 next_hints: [],
+                hint_groups: [],
                 active_slot_prompt: '',
                 expected_sep: '',
                 auto_sep: '',
                 sep_fix: null,
+                invalid_reason: '',
                 can_finalize: false,
                 has_lookup_hit: false,
                 normalized: ''
@@ -220,6 +228,7 @@ window.createDecoderSlice = function () {
             if (this._decoderSuggestTimer) { clearTimeout(this._decoderSuggestTimer); this._decoderSuggestTimer = null; }
             if (this._decoderAutoLockTimer) { clearTimeout(this._decoderAutoLockTimer); this._decoderAutoLockTimer = null; }
             if (this._decoderInvalidTimer) { clearTimeout(this._decoderInvalidTimer); this._decoderInvalidTimer = null; }
+            this.decoderAutoLockPending = false;
         },
 
         _startHintRotation() {
@@ -372,9 +381,10 @@ window.createDecoderSlice = function () {
 
         get decoderCopyValue() {
             if (this.decoderLocked && this.decoderResult && this.decoderResult.canonical_sku) {
-                return this.decoderResult.canonical_sku;
+                return String(this.decoderResult.canonical_sku).replace(/-{2,}/g, '-');
             }
-            return (this.decoderSuggest && this.decoderSuggest.normalized) || window.formatDecoderSkuInput(String(this.decoderRaw || '').trim());
+            const raw = (this.decoderSuggest && this.decoderSuggest.normalized) || window.formatDecoderSkuInput(String(this.decoderRaw || '').trim());
+            return String(raw || '').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
         },
 
         get decoderBarStateClass() {
@@ -394,7 +404,34 @@ window.createDecoderSlice = function () {
             const segs = (this.decoderSuggest && Array.isArray(this.decoderSuggest.segments))
                 ? this.decoderSuggest.segments
                 : [];
-            return segs.filter(s => s && s.text && s.status !== 'skipped');
+            return segs.filter(s => s && ((s.text && s.status !== 'skipped') || s.explicit_empty));
+        },
+
+        get decoderHintGroups() {
+            return (this.decoderSuggest && Array.isArray(this.decoderSuggest.hint_groups))
+                ? this.decoderSuggest.hint_groups
+                : [];
+        },
+
+        get decoderHasOptionalCascade() {
+            const gs = this.decoderHintGroups;
+            return gs.length > 0 && gs.some(g => g && g.optional);
+        },
+
+        hintGroupCalloutText(groups, gIdx) {
+            if (!Array.isArray(groups) || gIdx <= 0) return '';
+            const cur = groups[gIdx];
+            const skippedLabels = groups
+                .slice(0, gIdx)
+                .map(g => g && g.slot_pos != null ? ('#' + g.slot_pos) : (g && g.slot_name ? g.slot_name : 'предыдущий'))
+                .filter(Boolean);
+            const curLbl = cur && cur.slot_pos != null ? ('#' + cur.slot_pos) : '';
+            const verb = skippedLabels.length > 1 ? 'можно оставить пустыми' : 'можно оставить пустым';
+            const noun = skippedLabels.length > 1 ? 'шаги ' : 'шаг ';
+            const target = cur && cur.optional
+                ? (curLbl ? ('тогда переходите к ' + curLbl + ' (тоже необязательный):') : 'ниже следующий необязательный шаг:')
+                : (curLbl ? ('ниже варианты обязательного шага ' + curLbl + ':') : 'ниже варианты обязательного шага:');
+            return noun + skippedLabels.join(' и ') + ' ' + verb + ' — ' + target;
         },
 
         get decoderNextHints() {
@@ -439,6 +476,7 @@ window.createDecoderSlice = function () {
             if (!this.decoderInputFocused || this.decoderLocked) return false;
             const p = this.decoderCaretPos;
             if (tok.text === '') {
+                if (tok.isEmptyBetweenSeps) return p === tok.start;
                 return p === tok.start && idx === this.decoderInputCubes.length - 1;
             }
             return p >= tok.start && p <= tok.end;
@@ -500,13 +538,17 @@ window.createDecoderSlice = function () {
 
             // Мягкое ожидание во время быстрого набора (115 мс)
             const seq = ++this._decoderSuggestSeq;
-            this._decoderSuggestTimer = setTimeout(() => this._fetchDecoderSuggest(raw, seq, isForwardTyping), 115);
+            const allowAutoLock = isForwardTyping;
+            const silent = !isForwardTyping;
+            this._decoderSuggestTimer = setTimeout(() => this._fetchDecoderSuggest(raw, seq, isForwardTyping, allowAutoLock, silent), 115);
         },
 
-        async _fetchDecoderSuggest(raw, seq, allowAutoSep = false) {
+        async _fetchDecoderSuggest(raw, seq, allowAutoSep = false, allowAutoLock = false, silent = false) {
             if (!this.decoderAvailable) return;
             try {
-                const res = await fetch('/api/decoder/suggest?q=' + encodeURIComponent(raw));
+                const qs = new URLSearchParams({ q: raw });
+                if (silent) qs.set('silent', 'true');
+                const res = await fetch('/api/decoder/suggest?' + qs.toString());
                 if (res.status === 401) { this.handleUnauthorized(); return; }
                 if (res.status === 403) return;
                 if (!res.ok) return;
@@ -545,7 +587,7 @@ window.createDecoderSlice = function () {
                             });
                         }
                         const nextSeq = ++this._decoderSuggestSeq;
-                        this._fetchDecoderSuggest(nextRaw, nextSeq, false);
+                        this._fetchDecoderSuggest(nextRaw, nextSeq, false, allowAutoLock, silent);
                         return;
                     }
                 }
@@ -555,10 +597,12 @@ window.createDecoderSlice = function () {
                     preview_series: data.preview_series || [],
                     segments: data.segments || [],
                     next_hints: data.next_hints || [],
+                    hint_groups: data.hint_groups || [],
                     active_slot_prompt: data.active_slot_prompt || '',
                     expected_sep: data.expected_sep || '',
                     auto_sep: data.auto_sep || '',
                     sep_fix: data.sep_fix || null,
+                    invalid_reason: data.invalid_reason || '',
                     can_finalize: !!data.can_finalize,
                     has_lookup_hit: !!data.has_lookup_hit,
                     normalized: data.normalized || ''
@@ -573,11 +617,15 @@ window.createDecoderSlice = function () {
                     }, 85);
                 } else {
                     this.decoderStatus = data.status || 'typing';
-                    if (data.status === 'complete_terminal' && data.decode && data.decode.ok) {
+                    if (allowAutoLock && data.status === 'complete_terminal' && data.decode && data.decode.ok) {
+                        this.decoderAutoLockPending = true;
                         this._decoderAutoLockTimer = setTimeout(() => {
                             if (seq !== this._decoderSuggestSeq || this.decoderLocked) return;
+                            this.decoderAutoLockPending = false;
                             this._applyDecodedPayload(data.decode, false);
                         }, 350);
+                    } else {
+                        this.decoderAutoLockPending = false;
                     }
                 }
             } catch {
@@ -693,6 +741,10 @@ window.createDecoderSlice = function () {
 
         insertDecoderHint(hint) {
             if (!hint) return;
+            if (hint.kind === 'empty_finalize') {
+                this.submitDecoder();
+                return;
+            }
             let add = hint.insert !== undefined ? String(hint.insert) : '';
             if (!add && hint.token && hint.kind === 'lookup') {
                 this.decoderRaw = window.formatDecoderSkuInput(hint.token);
@@ -700,12 +752,18 @@ window.createDecoderSlice = function () {
                 this.submitDecoder();
                 return;
             }
-            if (!add) return;
+            if (!add) {
+                // Подсказка диапазона/шаблона без готового значения (или пустой слот перед слитным слотом) — возвращаем фокус
+                this.$nextTick(() => this.focusDecoderInput());
+                return;
+            }
             const base = (this.decoderSuggest && this.decoderSuggest.normalized) || String(this.decoderRaw || '');
-            if ((base.endsWith('-') || base.endsWith('_') || base.endsWith('x') || base.endsWith('X')) && (add.startsWith('-') || add.startsWith('x'))) {
+            const preserveSep = Boolean(hint.preserve_leading_sep || hint.kind === 'empty');
+            if (!preserveSep && (base.endsWith('-') || base.endsWith('_') || base.endsWith('x') || base.endsWith('X')) && (add.startsWith('-') || add.startsWith('x'))) {
                 add = add.slice(1);
             }
-            this._applyLiveReplacement(base + add);
+            const isValueStep = hint.kind === 'value' || hint.kind === 'lookup';
+            this._applyLiveReplacement(base + add, { allowAutoLock: isValueStep, silent: !isValueStep });
         },
 
         applySepFix(fix) {
@@ -733,7 +791,9 @@ window.createDecoderSlice = function () {
             this._applyLiveReplacement(target);
         },
 
-        _applyLiveReplacement(nextSku) {
+        _applyLiveReplacement(nextSku, opts = {}) {
+            const allowAutoLock = Boolean(opts.allowAutoLock);
+            const silent = opts.silent !== undefined ? Boolean(opts.silent) : !allowAutoLock;
             this._clearDecoderTimers();
             this.decoderLocked = false;
             this.decoderResult = null;
@@ -747,7 +807,7 @@ window.createDecoderSlice = function () {
             const seq = ++this._decoderSuggestSeq;
             this.$nextTick(() => {
                 this.focusDecoderInput();
-                if (nextSku.trim()) this._fetchDecoderSuggest(nextSku, seq, false);
+                if (nextSku.trim()) this._fetchDecoderSuggest(nextSku, seq, false, allowAutoLock, silent);
             });
         },
 
@@ -761,7 +821,8 @@ window.createDecoderSlice = function () {
             const seq = ++this._decoderSuggestSeq;
             this.$nextTick(() => {
                 this.focusDecoderInput();
-                if (raw.trim()) this._fetchDecoderSuggest(raw, seq, false);
+                // Никакой авто-фиксации и аналитического шума при нажатии «Изменить»!
+                if (raw.trim()) this._fetchDecoderSuggest(raw, seq, false, false, true);
             });
         },
 

@@ -924,6 +924,18 @@ def _pattern_code_to_prefix_rx(code: str) -> re.Pattern[str] | None:
     return rx
 
 
+def _slot_empty_desc(slot: dict[str, Any]) -> str:
+    ed = str(slot.get("empty_desc") or "").strip()
+    if ed:
+        return ed
+    for opt in _slot_opts(slot):
+        if _is_empty_opt(opt):
+            d = _opt_desc(opt).strip()
+            if d:
+                return d
+    return "Пропустить (пусто)"
+
+
 def _slot_next_hints(slot: dict[str, Any], sep_needed: str, limit: int = 12) -> list[dict[str, Any]]:
     """Генерирует подсказки допустимых значений для следующего шага."""
     hints: list[dict[str, Any]] = []
@@ -1218,11 +1230,28 @@ def _decode_with_encoder(raw_sku: str, enc: dict[str, Any]) -> dict[str, Any]:
         if not matched_here:
             record_partial(seg_i, rest, acc, eff_sep, sl)
 
-        if seg.get("optional") or sl.get("optional"):
+        is_opt = bool(seg.get("optional") or sl.get("optional"))
+        if is_opt:
+            # 1) Явный пропуск через двойной дефис ("--"): первый '-' оставляет этот слот пустым,
+            #    второй '-' остаётся в rest для следующего сегмента (если следующий сегмент тоже на '-')
+            next_seg = segs[seg_i + 1] if (seg_i + 1) < len(segs) else None
+            next_sep = _canon_sep(next_seg.get("sep_before")) if next_seg else ""
+            if eff_sep == "-" and next_seg is not None and next_sep == "-" and _startswith_ci(rest, "--"):
+                exp_skip_obj = {
+                    "kind": "slot", "slot_pos": sl["pos"], "slot_name": sl["name"],
+                    "sep_before": "-", "grammar_sep": _canon_sep(seg.get("sep_before")), "value": "",
+                    "desc": _slot_empty_desc(sl), "skipped": True, "explicit_empty": True,
+                }
+                res = dfs(seg_i + 1, rest[1:], "", acc + [exp_skip_obj])
+                if res:
+                    return res
+                return None
+
+            # 2) Неявный пропуск (пользователь просто сразу ввёл следующий слот, напр. SC-SCA-32x100-C11-I-FAF)
             skip_obj = {
                 "kind": "slot", "slot_pos": sl["pos"], "slot_name": sl["name"],
                 "sep_before": "", "grammar_sep": _canon_sep(seg.get("sep_before")), "value": "",
-                "desc": sl.get("empty_desc") or "Пусто", "skipped": True,
+                "desc": _slot_empty_desc(sl), "skipped": True, "explicit_empty": False,
             }
             res = dfs(seg_i + 1, rest, eff_sep, acc + [skip_obj])
             if res:
@@ -1268,9 +1297,13 @@ def _prefix_probe_encoder(s_norm: str, enc: dict[str, Any]) -> dict[str, Any]:
     expected_seps: set[str] = set()
     collected_hints: list[dict[str, Any]] = []
     seen_hints: set[str] = set()
+    collected_groups: list[dict[str, Any]] = []
+    groups_by_key: dict[str, dict[str, Any]] = {}
     best_acc: list[dict[str, Any]] = []
     best_consumed = -1
     active_slot_out: dict[str, Any] | None = None
+    best_groups_consumed = -1
+    best_groups_sig: int = 0  # higher = more specific/deeper
 
     def add_hints(hints: list[dict[str, Any]]) -> None:
         for h in hints:
@@ -1279,12 +1312,37 @@ def _prefix_probe_encoder(s_norm: str, enc: dict[str, Any]) -> dict[str, Any]:
                 seen_hints.add(k)
                 collected_hints.append(h)
 
+    def add_hint_group(grp: dict[str, Any]) -> None:
+        gk = f"{grp.get('skip_count', 0)}|{grp.get('optional', False)}|{grp.get('slot_name', '')}"
+        existing = groups_by_key.get(gk)
+        if existing is None:
+            grp_copy = {
+                **grp,
+                "hints": list(grp.get("hints") or []),
+                "_seen": {f"{h.get('kind','')}|{str(h.get('token','')).upper()}|{h.get('insert','')}" for h in (grp.get("hints") or [])},
+            }
+            groups_by_key[gk] = grp_copy
+            collected_groups.append(grp_copy)
+        else:
+            for h in grp.get("hints") or []:
+                hk = f"{h.get('kind','')}|{str(h.get('token','')).upper()}|{h.get('insert','')}"
+                if hk not in existing["_seen"] and len(existing["hints"]) < 14:
+                    existing["_seen"].add(hk)
+                    existing["hints"].append(h)
+
     def update_best(acc: list[dict[str, Any]], consumed: int, act_slot: dict[str, Any] | None = None) -> None:
         nonlocal best_acc, best_consumed, active_slot_out
         if consumed > best_consumed:
             best_consumed = consumed
             best_acc = list(acc)
             active_slot_out = act_slot
+        elif consumed == best_consumed:
+            # Предпочитаем ветку с большим числом явно пропущенных слотов (SC-SCA-32x100-- -> #6, а не #5)
+            cur_exp = sum(1 for x in acc if x.get("explicit_empty"))
+            best_exp = sum(1 for x in best_acc if x.get("explicit_empty"))
+            if cur_exp > best_exp:
+                best_acc = list(acc)
+                active_slot_out = act_slot
 
     def has_more_required_or_optional(seg_i: int) -> bool:
         for j in range(seg_i, len(segs)):
@@ -1302,46 +1360,175 @@ def _prefix_probe_encoder(s_norm: str, enc: dict[str, Any]) -> dict[str, Any]:
                     return True
         return False
 
-    def collect_possible_continuations_after(seg_i: int, carried_sep: str, need_hints: bool) -> bool:
-        """Проверяет, есть ли что ещё ввести с позиции seg_i при rest == ''."""
+    def collect_possible_continuations_after(seg_i: int, carried_sep: str, need_hints: bool, first_sep_already_typed: bool = False) -> bool:
+        """
+        Проверяет, есть ли что ещё ввести с позиции seg_i при rest == '' (или rest == eff_sep).
+        Собирает подсказки по всем подряд опциональным слотам вплоть до ПЕРВОГО обязательного слота
+        и формирует структурированные группы `collected_groups` (с вариантом «пусто»).
+        """
         found_any = False
+        skip_prefix = ""  # дефисы, которые нужно добавить, чтобы пропустить предыдущие опц. слоты
+        skip_count = 0
+        c_sep = carried_sep
+
         for j in range(seg_i, len(segs)):
             sg = segs[j]
-            eff_sep = _canon_sep(sg.get("sep_before")) or carried_sep or ""
+            raw_seg_sep = _canon_sep(sg.get("sep_before"))
+            eff_sep = raw_seg_sep or c_sep or ""
+
             if sg.get("kind") == "literal":
                 val = str(sg.get("value") or "")
+                tok_disp = _format_sku_display(val)
                 found_any = True
-                expected_seps.add(eff_sep)
+                if skip_count == 0 and not first_sep_already_typed:
+                    expected_seps.add(eff_sep)
                 if need_hints:
-                    add_hints([{
-                        "token": _format_sku_display(val),
-                        "insert": f"{eff_sep}{_format_sku_display(val)}",
-                        "sep_needed": eff_sep,
+                    ins = (skip_prefix + tok_disp) if (j == seg_i and first_sep_already_typed) else (skip_prefix + eff_sep + tok_disp)
+                    h_list = [{
+                        "token": tok_disp,
+                        "insert": ins,
+                        "sep_needed": "" if (j == seg_i and first_sep_already_typed) else eff_sep,
                         "label": "Обязательная константа",
                         "slot_name": "Константа",
                         "kind": "value",
-                    }])
+                        "preserve_leading_sep": bool(skip_prefix),
+                    }]
+                    add_hints(h_list)
+                    add_hint_group({
+                        "slot_pos": None,
+                        "slot_name": "Константа",
+                        "optional": False,
+                        "skip_count": skip_count,
+                        "hints": h_list,
+                    })
                 break
+
             if sg.get("kind") == "repeating_group":
                 rep_slots = [slots_by_pos[p] for p in (sg.get("slots") or []) if p in slots_by_pos]
                 if rep_slots:
                     found_any = True
-                    expected_seps.add(eff_sep)
+                    if skip_count == 0 and not first_sep_already_typed:
+                        expected_seps.add(eff_sep)
                     if need_hints:
-                        add_hints(_slot_next_hints(rep_slots[0], eff_sep, limit=8))
+                        local_sep = "" if (j == seg_i and first_sep_already_typed) else eff_sep
+                        raw_hs = _slot_next_hints(rep_slots[0], local_sep, limit=8)
+                        hs = []
+                        for h in raw_hs:
+                            hs.append({**h, "insert": skip_prefix + h.get("insert", ""), "preserve_leading_sep": bool(skip_prefix)})
+                        add_hints(hs)
+                        add_hint_group({
+                            "slot_pos": rep_slots[0].get("pos"),
+                            "slot_name": str(rep_slots[0].get("name") or ""),
+                            "optional": False,
+                            "skip_count": skip_count,
+                            "hints": hs,
+                        })
                 break
+
             sl = slots_by_pos.get(sg.get("slot_pos"))
             if not sl:
                 continue
-            hs = _slot_next_hints(sl, eff_sep, limit=10)
-            if hs:
+
+            is_opt = bool(sg.get("optional") or sl.get("optional"))
+            # Следующий сегмент нужен, чтобы понять, нужно ли добавлять '-' при явном пропуске (напр. SC vs AV/N/конец схемы)
+            next_sg = segs[j + 1] if (j + 1) < len(segs) else None
+            next_sg_sep = _canon_sep(next_sg.get("sep_before")) if next_sg else ""
+
+            if j == seg_i and first_sep_already_typed:
+                val_sep = ""
+            else:
+                val_sep = eff_sep
+                if skip_count == 0:
+                    expected_seps.add(eff_sep)
+
+            # Какой префикс нужен для значений этого слота?
+            # Если мы уже пропустили предыдущие опциональные слоты:
+            # - когда first_sep_already_typed=True и skip_prefix='-', val_sep='-' -> insert = skip_prefix + value (ровно skip_prefix, БЕЗ дублирования!)
+            # - когда first_sep_already_typed=False, skip_prefix='--' -> insert = skip_prefix + value (ровно skip_prefix!)
+            if skip_count == 0:
+                val_insert_prefix = val_sep
+            elif skip_prefix:
+                val_insert_prefix = skip_prefix
+            else:
+                val_insert_prefix = eff_sep
+
+            hs_raw = _slot_next_hints(sl, "", limit=10)
+            group_hints: list[dict[str, Any]] = []
+
+            if is_opt:
+                ed = _slot_empty_desc(sl)
+                if next_sg is None:
+                    # Последний опциональный слот в схеме: клик по «пусто» сразу завершает и фиксирует артикул
+                    empty_insert = ""
+                    empty_kind = "empty_finalize"
+                elif next_sg_sep == "-" and eff_sep == "-":
+                    # После этого слота тоже идёт '-', поэтому для явного пустого кубика добавляем один '-' сверх уже открывающего
+                    if j == seg_i and first_sep_already_typed:
+                        empty_insert = "-"
+                    else:
+                        empty_insert = (skip_prefix or eff_sep) + "-"
+                    empty_kind = "empty"
+                else:
+                    # Следующий слот приклеивается без '-' (как AV, N, AF) или сам слот без '-' -> не вставляем лишний '--'
+                    empty_insert = skip_prefix if skip_count > 0 else (val_sep if val_sep else "")
+                    empty_kind = "empty"
+
+                group_hints.append({
+                    "token": "ПУСТО",
+                    "insert": empty_insert,
+                    "sep_needed": "",
+                    "label": ed,
+                    "slot_name": str(sl.get("name") or ""),
+                    "kind": empty_kind,
+                    "preserve_leading_sep": True,
+                    "skip_count": skip_count,
+                })
+
+            for h in hs_raw:
+                is_val_insert = h.get("kind") == "value" or (h.get("insert") and h.get("kind") != "hint")
+                # Для hint-элементов (числовые диапазоны, паттерны xxC2) insert = только разделители (чтобы пользователь сам дописал значение)
+                h_ins = (val_insert_prefix + str(h.get("token") or "")) if (is_val_insert and h.get("kind") not in ("hint",)) else val_insert_prefix
+                if h.get("kind") == "hint" and h.get("token") in ("6/4",) or str(h.get("label") or "").startswith("Маска из"):
+                    h_ins = val_insert_prefix + str(h.get("token") or "")
+                group_hints.append({
+                    "token": h.get("token"),
+                    "insert": h_ins,
+                    "sep_needed": "" if (j == seg_i and first_sep_already_typed) else (eff_sep if skip_count == 0 else ""),
+                    "label": h.get("label"),
+                    "slot_name": str(sl.get("name") or ""),
+                    "kind": h.get("kind"),
+                    "preserve_leading_sep": bool(skip_count > 0 or (is_opt and eff_sep == "-")),
+                    "skip_count": skip_count,
+                })
+
+            if group_hints:
                 found_any = True
-                expected_seps.add(eff_sep)
                 if need_hints:
-                    add_hints(hs)
-            if not (sg.get("optional") or sl.get("optional")):
+                    add_hints(group_hints)
+                    add_hint_group({
+                        "slot_pos": sl.get("pos"),
+                        "slot_name": str(sl.get("name") or ""),
+                        "optional": is_opt,
+                        "empty_desc": _slot_empty_desc(sl) if is_opt else "",
+                        "skip_count": skip_count,
+                        "hints": group_hints,
+                    })
+
+            if not is_opt:
                 break
-            carried_sep = eff_sep
+
+            # Переходим к следующему слоту после пропуска текущего опционального:
+            if next_sg_sep == "-" and eff_sep == "-":
+                if j == seg_i and first_sep_already_typed:
+                    skip_prefix = "-"
+                else:
+                    skip_prefix = (skip_prefix or eff_sep) + "-"
+            else:
+                if skip_count == 0 and not first_sep_already_typed:
+                    skip_prefix = eff_sep
+            skip_count += 1
+            c_sep = eff_sep
+
         return found_any
 
     def dfs(seg_i: int, rest: str, carried_sep: str, acc: list[dict[str, Any]]) -> None:
@@ -1506,12 +1693,26 @@ def _prefix_probe_encoder(s_norm: str, enc: dict[str, Any]) -> dict[str, Any]:
             dfs(seg_i + 1, rest, carried_sep, acc)
             return
 
-        # Если пользователь ввёл только разделитель (напр. "SV-" или "25x") -> ожидаем значение этого слота
+        # Если пользователь ввёл только разделитель (напр. "SV-", "25x", "SC-SCA-32x100-", "SC-SCA-32x100--") -> ожидаем значение этого слота (+ каскад если он опциональный!)
         if eff_sep and rest.upper() == eff_sep.upper():
             alive = True
             can_continue = True
             update_best(acc, len(s_norm), sl)
-            add_hints(_slot_next_hints(sl, "", limit=10))
+            collect_possible_continuations_after(seg_i, carried_sep, need_hints=True, first_sep_already_typed=True)
+            return
+
+        is_opt = bool(seg.get("optional") or sl.get("optional"))
+        next_seg = segs[seg_i + 1] if (seg_i + 1) < len(segs) else None
+        next_seg_sep = _canon_sep(next_seg.get("sep_before")) if next_seg else ""
+        if is_opt and eff_sep == "-" and next_seg is not None and next_seg_sep == "-" and _startswith_ci(rest, "--"):
+            # Явный пропуск опционального слота двойным дефисом: первый '-' закрывает sl как пустой,
+            # второй '-' остаётся в rest для следующего сегмента (не даём неявному пропуску перескочить дальше!)
+            exp_skip = {
+                "text": "", "sep_before": "-", "kind": "slot",
+                "slot_pos": sl["pos"], "slot_name": sl["name"],
+                "desc": _slot_empty_desc(sl), "status": "skipped", "explicit_empty": True,
+            }
+            dfs(seg_i + 1, rest[1:], "", acc + [exp_skip])
             return
 
         sep_cands: list[tuple[str, str]] = []
@@ -1587,11 +1788,16 @@ def _prefix_probe_encoder(s_norm: str, enc: dict[str, Any]) -> dict[str, Any]:
                                 "kind": "value",
                             }])
 
-        # Пропуск опционального слота (carried_sep переходит дальше!)
-        if seg.get("optional") or sl.get("optional"):
+        # Неявный пропуск опционального слота (carried_sep переходит дальше!)
+        # Если в rest "--" на обязательном/следующем дефисном слоте, явный пропуск уже обработан выше.
+        if is_opt and not (eff_sep == "-" and _startswith_ci(rest, "--")):
             dfs(seg_i + 1, rest, eff_sep, acc)
 
     dfs(0, s_norm, "", [])
+    clean_groups = [
+        {k: v for k, v in g.items() if k != "_seen"}
+        for g in collected_groups
+    ]
     return {
         "alive": alive,
         "can_continue": can_continue,
@@ -1599,7 +1805,8 @@ def _prefix_probe_encoder(s_norm: str, enc: dict[str, Any]) -> dict[str, Any]:
         "expected_seps": expected_seps,
         "segments": best_acc,
         "active_slot": active_slot_out,
-        "hints": collected_hints[:12],
+        "hints": collected_hints[:14],
+        "hint_groups": clean_groups[:5],
     }
 
 
@@ -2004,7 +2211,7 @@ def _detect_sep_fix(s_norm: str, base_prefix: str = "") -> dict[str, Any] | None
     # Затем — последний '-' или 'x' в строке
     for idx in range(len(s_norm) - 1, 0, -1):
         ch = s_norm[idx]
-        if ch == "-" and (idx, "-", "x") not in positions_to_try:
+        if ch == "-" and s_norm[idx - 1] != "-" and (idx, "-", "x") not in positions_to_try:
             positions_to_try.append((idx, "-", "x"))
             break
     for idx in range(len(s_norm) - 1, 0, -1):
@@ -2095,6 +2302,7 @@ def _decode_full(raw_sku: str, preferred_encoder_id: str = "") -> dict[str, Any]
                 "context_resolved": str(t.get("context_resolved") or ""),
                 "warn": str(t.get("warn") or ""),
                 "skipped": bool(t.get("skipped")),
+                "explicit_empty": bool(t.get("explicit_empty")),
                 "rep_index": t.get("rep_index"),
                 "alternatives": _build_slot_alternatives(t, sl) if sl else None,
             })
@@ -2135,6 +2343,20 @@ def _decode_full(raw_sku: str, preferred_encoder_id: str = "") -> dict[str, Any]
         pe = p0["enc"]
         pdf_info = _find_catalog_pdf(pe.get("source_pdf"), pe.get("section"), pe.get("series"))
         base_prefix = _reconstruct_sku(p0["acc"])
+        # Если вmatched были явные пустые слоты ('--'), сохраняем их в trim_to_sku, чтобы клик по ошибке не сносил выбранные пустые кубики
+        trim_parts = []
+        for t in p0["acc"]:
+            if t.get("skipped"):
+                if t.get("explicit_empty"):
+                    trim_parts.append(str(t.get("sep_before") or "-"))
+                continue
+            sep_t = str(t.get("sep_before") or "")
+            if sep_t == "X":
+                sep_t = "x"
+            val_t = _format_sku_display(str(t.get("value") or ""))
+            if val_t:
+                trim_parts.append(f"{sep_t}{val_t}")
+        base_prefix_with_skips = "".join(trim_parts)
 
         # Собираем объединённые подсказки со всех схем, совпавших на ту же длину (напр. SCC -> VBA и VBAT!)
         exp_seps: set[str] = set()
@@ -2156,7 +2378,7 @@ def _decode_full(raw_sku: str, preferred_encoder_id: str = "") -> dict[str, Any]
                 hk = f"LIT|{esep}|{lv}"
                 if hk not in seen_exp:
                     seen_exp.add(hk)
-                    ins_sku = f"{base_prefix}{esep}{lv}"
+                    ins_sku = f"{base_prefix_with_skips}{esep}{lv}"
                     merged_exp_hints.append({
                         "token": lv,
                         "label": "Фиксированная часть",
@@ -2172,9 +2394,9 @@ def _decode_full(raw_sku: str, preferred_encoder_id: str = "") -> dict[str, Any]
                         continue
                     seen_exp.add(hk)
                     if h.get("kind") == "value":
-                        ins_sku = f"{base_prefix}{esep}{tok_h}"
+                        ins_sku = f"{base_prefix_with_skips}{esep}{tok_h}"
                     else:
-                        ins_sku = f"{base_prefix}{esep}"
+                        ins_sku = f"{base_prefix_with_skips}{esep}"
                     merged_exp_hints.append({
                         "token": tok_h,
                         "label": str(h.get("label") or ""),
@@ -2197,7 +2419,7 @@ def _decode_full(raw_sku: str, preferred_encoder_id: str = "") -> dict[str, Any]
                 "hints": merged_exp_hints,
             }
 
-        sep_fix = _detect_sep_fix(s_norm, base_prefix)
+        sep_fix = None if (s_norm.endswith("--") or (s_norm.endswith("-") and _check_candidate_alive(s_norm[:-1])[1])) else _detect_sep_fix(s_norm, base_prefix)
 
         partial_out = {
             "series": str(pe.get("series") or ""),
@@ -2206,7 +2428,7 @@ def _decode_full(raw_sku: str, preferred_encoder_id: str = "") -> dict[str, Any]
             "needs_engineer": pe.get("ready_status") == "NEEDS_ENGINEER",
             "catalog_pdf_id": pdf_info["id"] if pdf_info else None,
             "base_prefix": base_prefix,
-            "trim_to_sku": f"{base_prefix}{primary_exp_sep}" if primary_exp_sep else base_prefix,
+            "trim_to_sku": f"{base_prefix_with_skips}{primary_exp_sep}" if primary_exp_sep else base_prefix_with_skips,
             "matched": [
                 {
                     "kind": t.get("kind", "slot"),
@@ -2216,12 +2438,14 @@ def _decode_full(raw_sku: str, preferred_encoder_id: str = "") -> dict[str, Any]
                     "value": _format_sku_display(str(t.get("value") or "")),
                     "desc": str(t.get("desc") or ""),
                     "skipped": bool(t.get("skipped")),
+                    "explicit_empty": bool(t.get("explicit_empty")),
                 }
                 for t in p0["acc"]
             ],
             "unmatched_rest": unmatched_disp,
             "expected": expected_info,
             "sep_fix": sep_fix,
+            "extra_dash": bool(re.search(r"--", s_norm)),
         }
 
     ok = bool(primary or direct_lookups or model_spares)
@@ -2251,10 +2475,12 @@ def _build_suggest(raw_sku: str) -> dict[str, Any]:
             "preview_series": [],
             "segments": [],
             "next_hints": [],
+            "hint_groups": [],
             "active_slot_prompt": "",
             "expected_sep": "",
             "auto_sep": "",
             "sep_fix": None,
+            "invalid_reason": "",
             "can_finalize": False,
             "has_lookup_hit": False,
             "decode": None,
@@ -2274,6 +2500,8 @@ def _build_suggest(raw_sku: str) -> dict[str, Any]:
     best_probe_score = -1
     merged_hints: list[dict[str, Any]] = []
     seen_hint_keys: set[str] = set()
+    merged_groups: list[dict[str, Any]] = []
+    merged_groups_map: dict[str, dict[str, Any]] = {}
 
     for enc in _cache["encoders"]:
         dec = _decode_with_encoder(s_norm, enc)
@@ -2307,10 +2535,32 @@ def _build_suggest(raw_sku: str) -> dict[str, Any]:
                 best_probe_score = p_score
                 best_probe = pr
             for h in pr["hints"]:
-                hk = f"{h['token'].upper()}|{h['insert']}"
-                if hk not in seen_hint_keys and len(merged_hints) < 16:
+                hk = f"{h.get('kind','')}|{h['token'].upper()}|{h['insert']}"
+                if hk not in seen_hint_keys and len(merged_hints) < 18:
                     seen_hint_keys.add(hk)
                     merged_hints.append(h)
+            for grp in pr.get("hint_groups") or []:
+                gk = f"{grp.get('skip_count', 0)}|{grp.get('optional', False)}|{grp.get('slot_name', '')}"
+                ex_g = merged_groups_map.get(gk)
+                if ex_g is None:
+                    if len(merged_groups) >= 5:
+                        continue
+                    ex_g = {
+                        "slot_pos": grp.get("slot_pos"),
+                        "slot_name": grp.get("slot_name") or "",
+                        "optional": bool(grp.get("optional")),
+                        "empty_desc": grp.get("empty_desc") or "",
+                        "skip_count": int(grp.get("skip_count") or 0),
+                        "hints": [],
+                        "_seen": set(),
+                    }
+                    merged_groups_map[gk] = ex_g
+                    merged_groups.append(ex_g)
+                for h in grp.get("hints") or []:
+                    hk = f"{h.get('kind','')}|{str(h.get('token','')).upper()}|{h.get('insert','')}"
+                    if hk not in ex_g["_seen"] and len(ex_g["hints"]) < 14:
+                        ex_g["_seen"].add(hk)
+                        ex_g["hints"].append(h)
 
     # Проверяем lookup_tables (точные + префиксные совпадения!)
     exact_lookup = False
@@ -2375,9 +2625,10 @@ def _build_suggest(raw_sku: str) -> dict[str, Any]:
                     "slot_name": str(t.get("slot_name") or ""),
                     "desc": str(t.get("desc") or ""),
                     "status": "skipped" if t.get("skipped") else "ok",
+                    "explicit_empty": bool(t.get("explicit_empty")),
                 }
                 for t in dec0["tokens"]
-                if not t.get("skipped")
+                if (not t.get("skipped")) or t.get("explicit_empty")
             ]
     else:
         segments = [
@@ -2418,8 +2669,35 @@ def _build_suggest(raw_sku: str) -> dict[str, Any]:
         if not ends_as_literal_x:
             normalized_disp = normalized_disp[:-1] + "x"
 
-    # Если ввод стал invalid из-за перепутанного '-' и 'x' — предлагаем моментальную починку
-    sep_fix = _detect_sep_fix(s_norm) if status == "invalid" else None
+    # Если ввод стал invalid: проверяем лишний дефис (пропуск обязательного слота) или перепутанный '-'/'x'
+    invalid_reason = ""
+    sep_fix = None
+    if status == "invalid":
+        if s_norm.endswith("--") or re.search(r"--", s_norm):
+            invalid_reason = "Лишний дефис — пропущен обязательный параметр или конец схемы"
+            # Проверим, если без последнего '-' строка жива — не предлагаем замену '-' на 'x'
+            if s_norm.endswith("-") and _check_candidate_alive(s_norm[:-1])[1]:
+                sep_fix = None
+            else:
+                sep_fix = _detect_sep_fix(s_norm)
+        else:
+            sep_fix = _detect_sep_fix(s_norm)
+
+    # Формируем финальные hint_groups (отсортированы по skip_count: 0 -> текущий, 1 -> после 1 пропуска, ...)
+    # Если для текущего шага есть несколько опциональных слотов подряд, показываем их строго до первого обязательного!
+    final_groups: list[dict[str, Any]] = []
+    if status != "invalid" and merged_groups:
+        # Когда совпадает только 1 (или несколько, но все начинают с optional), берём аккуратно отсортированные группы
+        sorted_groups = sorted(merged_groups, key=lambda g: (g["skip_count"], 0 if g["optional"] else 1))
+        zero_groups = [g for g in sorted_groups if g["skip_count"] == 0]
+        all_zero_opt = bool(zero_groups) and all(g["optional"] for g in zero_groups)
+        if all_zero_opt:
+            # Все живые схемы на текущем шаге начинаются с опционального слота — показываем каскад до первого обязательного
+            for g in sorted_groups:
+                final_groups.append({k: v for k, v in g.items() if k != "_seen"})
+        elif len(zero_groups) == 1:
+            final_groups.append({k: v for k, v in zero_groups[0].items() if k != "_seen"})
+            # Если разных обязательных слотов несколько (напр. префикс 'SC' vs 'SCBF'), фронт использует плоский next_hints
 
     active_prompt = ""
     if best_probe and best_probe.get("active_slot"):
@@ -2438,10 +2716,12 @@ def _build_suggest(raw_sku: str) -> dict[str, Any]:
         "preview_series": alive_series[:4],
         "segments": segments,
         "next_hints": merged_hints[:14],
+        "hint_groups": final_groups,
         "active_slot_prompt": active_prompt,
         "expected_sep": expected_sep,
         "auto_sep": auto_sep,
         "sep_fix": sep_fix,
+        "invalid_reason": invalid_reason,
         "can_finalize": can_finalize,
         "has_lookup_hit": exact_lookup,
         "decode": decode_payload,
@@ -2651,12 +2931,16 @@ def decoder_meta(_: dict = Depends(require_perm("tab.decoder"))):
 
 
 @router.get("/suggest")
-def decoder_suggest(q: str = Query("", max_length=200), user: dict = Depends(require_perm("tab.decoder"))):
+def decoder_suggest(
+    q: str = Query("", max_length=200),
+    silent: bool = Query(False),
+    user: dict = Depends(require_perm("tab.decoder")),
+):
     if not _ensure_loaded():
-        return {"available": False, "status": "unavailable", "segments": [], "next_hints": []}
+        return {"available": False, "status": "unavailable", "segments": [], "next_hints": [], "hint_groups": []}
     res = _build_suggest(q)
-    # Логируем только завершённый авто-финал (complete_terminal), без шума от набора символов
-    if res.get("status") == "complete_terminal" and res.get("decode") and res["decode"].get("ok"):
+    # Логируем только завершённый авто-финал при реальном наборе (не при клике «Изменить» / Backspace)
+    if (not silent) and res.get("status") == "complete_terminal" and res.get("decode") and res["decode"].get("ok"):
         dec = res["decode"]
         match = dec.get("match") or {}
         record_usage_event(

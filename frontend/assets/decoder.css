@@ -728,3 +728,78 @@ html[data-theme="dark"] {
     .dec-cubes-surface.is-shake { animation: none; }
     .dec-cube, .dec-cube-sep, .dec-sig-node, .dec-hint-chip, .dec-result-area, .dec-fix-banner { animation: none; }
 }
+
+/* ---------- Каскад опциональных слотов («Обрати внимание» + пусто) ---------- */
+.dec-hints-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0 8px;
+}
+.dec-hints-divider::before,
+.dec-hints-divider::after {
+    content: "";
+    flex: 1 1 auto;
+    height: 1px;
+    background: var(--border);
+}
+.dec-hints-callout {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 3px 10px;
+    border-radius: 9999px;
+    background: var(--amber-bg);
+    border: 1px solid var(--amber-border);
+    color: var(--amber-ink);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: center;
+}
+.dec-hint-chip.is-empty {
+    background: transparent;
+    border-style: dashed;
+    border-color: var(--border-strong);
+    color: var(--ink-2);
+}
+.dec-hint-chip.is-empty:hover {
+    background: var(--amber-bg);
+    border-color: var(--amber-border);
+    color: var(--amber-ink);
+}
+.dec-slot-badge {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border-radius: 6px;
+    line-height: 1.2;
+}
+.dec-slot-badge.is-opt {
+    background: var(--amber-bg);
+    border: 1px dashed var(--amber-border);
+    color: var(--amber-ink);
+}
+.dec-slot-badge.is-req {
+    background: var(--dec-bg);
+    border: 1px solid var(--dec-border);
+    color: var(--dec-ink);
+}
+.dec-sig-node.is-skipped .dec-sig-stem::before {
+    background: var(--border-strong);
+}
+.dec-sig-node.is-skipped .dec-sig-card {
+    border-style: dashed;
+    border-color: var(--border-strong);
+    background: var(--surface-2);
+    opacity: 0.85;
+}
+.dec-cube.is-skipped-cube.is-live-skip {
+    min-width: 44px;
+}
+.dec-cubes-surface.is-invalid .dec-cube.is-skipped-cube {
+    border-color: var(--danger-border);
+}

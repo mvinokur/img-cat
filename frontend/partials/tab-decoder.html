@@ -92,7 +92,12 @@
                             <template x-for="(tok, tIdx) in decoderInputCubes" :key="'cb-' + tIdx">
                                 <span class="inline-flex items-center gap-1.5">
                                     <span x-show="tok.kind === 'sep'" class="dec-cube-sep" x-text="tok.display"></span>
-                                    <span x-show="tok.kind === 'cube'" class="dec-cube" :class="tok.text === '' ? 'is-empty' : ''">
+                                    <span
+                                        x-show="tok.kind === 'cube'"
+                                        class="dec-cube"
+                                        :class="tok.isEmptyBetweenSeps ? 'is-skipped-cube is-live-skip' : (tok.text === '' ? 'is-empty' : '')"
+                                        :title="tok.isEmptyBetweenSeps ? 'Пропущенный опциональный параметр (пусто)' : null"
+                                    >
                                         <span x-text="cubeTextBeforeCaret(tok)"></span><span x-show="cubeHasCaret(tok, tIdx)" class="dec-caret"></span><span x-text="cubeTextAfterCaret(tok)"></span>
                                     </span>
                                 </span>
@@ -218,15 +223,11 @@
                 class="flex flex-col items-center gap-2"
             >
                 <div class="flex flex-wrap items-center justify-center gap-2 text-xs">
-                    <span x-show="decoderStatus === 'invalid'" class="pill-rose px-3 py-1 rounded-full font-semibold">
-                        Нет совпадений — проверьте ввод
-                    </span>
+                    <span x-show="decoderStatus === 'invalid'" class="pill-rose px-3 py-1 rounded-full font-semibold" x-text="decoderSuggest.invalid_reason || 'Нет совпадений — проверьте ввод'"></span>
                     <span x-show="decoderStatus === 'complete_can_continue'" class="pill-emerald px-3 py-1 rounded-full font-semibold">
                         Артикул уже корректный — нажмите Enter или допишите хвост
                     </span>
-                    <span x-show="decoderStatus === 'complete_terminal'" class="pill-emerald px-3 py-1 rounded-full font-semibold">
-                        Готово! Открываем расшифровку...
-                    </span>
+                    <span x-show="decoderStatus === 'complete_terminal'" class="pill-emerald px-3 py-1 rounded-full font-semibold" x-text="decoderAutoLockPending ? 'Готово! Открываем расшифровку...' : 'Артикул корректный — измените символы или нажмите Enter'"></span>
                     <span x-show="decoderStatus === 'typing' && decoderSuggest.matched_series_count > 0" class="pill-violet px-3 py-1 rounded-full font-medium">
                         <span x-text="'Подходит серий: ' + decoderSuggest.matched_series_count"></span>
                         <span x-show="decoderSuggest.preview_series && decoderSuggest.preview_series.length" class="font-mono opacity-80" x-text="' (' + decoderSuggest.preview_series.join(', ') + (decoderSuggest.matched_series_count > decoderSuggest.preview_series.length ? '…' : '') + ')'"></span>
@@ -260,11 +261,11 @@
                 x-transition:leave-end="dec-anim-from"
                 class="dec-live-tree"
             >
-                <template x-for="(seg, sIdx) in decoderLiveSegments" :key="'seg-live-' + sIdx + '-' + seg.text">
-                    <div class="dec-sig-node" :class="seg.status === 'partial' ? 'is-partial' : 'is-ok'">
+                <template x-for="(seg, sIdx) in decoderLiveSegments" :key="'seg-live-' + sIdx + '-' + (seg.explicit_empty ? 'empty-' + seg.slot_pos : seg.text)">
+                    <div class="dec-sig-node" :class="seg.explicit_empty ? 'is-skipped' : (seg.status === 'partial' ? 'is-partial' : 'is-ok')">
                         <span class="dec-sig-stem"></span>
                         <div class="dec-sig-card">
-                            <div class="font-mono text-xs font-bold text-main" x-text="seg.text"></div>
+                            <div class="font-mono text-xs font-bold" :class="seg.explicit_empty ? 'italic text-muted' : 'text-main'" x-text="seg.explicit_empty ? 'пусто' : seg.text"></div>
                             <div class="text-[10px] uppercase tracking-wider text-muted mt-0.5 truncate" x-text="seg.slot_name || 'Сегмент'"></div>
                             <div class="text-[11.5px] text-sub mt-0.5 leading-snug line-clamp-2" :title="seg.desc" x-text="seg.desc"></div>
                         </div>
@@ -301,20 +302,63 @@
                     </div>
                     <span class="text-[11px] text-muted">клик подставит значение</span>
                 </div>
-                <div x-show="decoderNextHints.length > 0" class="flex flex-wrap gap-1.5">
-                    <template x-for="(hint, hIdx) in decoderNextHints" :key="'nh-' + hIdx + '-' + hint.token">
-                        <button
-                            type="button"
-                            @click="insertDecoderHint(hint)"
-                            class="dec-hint-chip"
-                            :title="hint.slot_name + (hint.label ? ' — ' + hint.label : '')"
-                        >
-                            <span x-show="hint.sep_needed" class="font-mono text-muted opacity-75" x-text="hint.sep_needed === 'x' ? '×' : hint.sep_needed"></span>
-                            <span class="font-mono font-bold text-main" x-text="hint.token"></span>
-                            <span x-show="hint.label" class="text-muted truncate max-w-[210px]" x-text="hint.label"></span>
-                        </button>
-                    </template>
-                </div>
+
+                <!-- Каскад групп (когда текущий шаг необязательный: показываем «пусто» + все шаги до первого обязательного) -->
+                <template x-if="decoderHasOptionalCascade">
+                    <div class="space-y-1">
+                        <template x-for="(grp, gIdx) in decoderHintGroups" :key="'hg-' + gIdx + '-' + grp.slot_pos + '-' + grp.skip_count">
+                            <div>
+                                <div x-show="gIdx > 0" class="dec-hints-divider">
+                                    <span class="dec-hints-callout">
+                                        <strong>Обрати внимание:</strong>
+                                        <span class="font-normal" x-text="hintGroupCalloutText(decoderHintGroups, gIdx)"></span>
+                                    </span>
+                                </div>
+                                <div class="space-y-1.5">
+                                    <div class="flex flex-wrap items-center gap-2 text-[11.5px]">
+                                        <span class="font-mono font-bold text-muted" x-text="grp.slot_pos != null ? ('#' + grp.slot_pos) : ''"></span>
+                                        <span class="font-semibold text-main" x-text="grp.slot_name"></span>
+                                        <span class="dec-slot-badge" :class="grp.optional ? 'is-opt' : 'is-req'" x-text="grp.optional ? 'необязательно' : 'обязательно'"></span>
+                                    </div>
+                                    <div class="flex flex-wrap gap-1.5">
+                                        <template x-for="(hint, hIdx) in (grp.hints || [])" :key="'hgi-' + gIdx + '-' + hIdx + '-' + hint.token + '-' + hint.kind">
+                                            <button
+                                                type="button"
+                                                @click="insertDecoderHint(hint)"
+                                                class="dec-hint-chip"
+                                                :class="(hint.kind === 'empty' || hint.kind === 'empty_finalize') ? 'is-empty' : ''"
+                                                :title="hint.slot_name + (hint.label ? ' — ' + hint.label : '')"
+                                            >
+                                                <span x-show="hint.sep_needed && hint.kind !== 'empty' && hint.kind !== 'empty_finalize'" class="font-mono text-muted opacity-75" x-text="hint.sep_needed === 'x' ? '×' : hint.sep_needed"></span>
+                                                <span class="font-mono font-bold" :class="(hint.kind === 'empty' || hint.kind === 'empty_finalize') ? 'italic' : 'text-main'" x-text="(hint.kind === 'empty' || hint.kind === 'empty_finalize') ? 'пусто' : hint.token"></span>
+                                                <span x-show="hint.label" class="text-muted truncate max-w-[230px]" x-text="hint.label"></span>
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+
+                <!-- Обычный плоский список подсказок (когда текущий шаг обязательный или смешанный префикс) -->
+                <template x-if="!decoderHasOptionalCascade && decoderNextHints.length > 0">
+                    <div class="flex flex-wrap gap-1.5">
+                        <template x-for="(hint, hIdx) in decoderNextHints" :key="'nh-' + hIdx + '-' + hint.token">
+                            <button
+                                type="button"
+                                @click="insertDecoderHint(hint)"
+                                class="dec-hint-chip"
+                                :class="(hint.kind === 'empty' || hint.kind === 'empty_finalize') ? 'is-empty' : ''"
+                                :title="hint.slot_name + (hint.label ? ' — ' + hint.label : '')"
+                            >
+                                <span x-show="hint.sep_needed" class="font-mono text-muted opacity-75" x-text="hint.sep_needed === 'x' ? '×' : hint.sep_needed"></span>
+                                <span class="font-mono font-bold" :class="(hint.kind === 'empty' || hint.kind === 'empty_finalize') ? 'italic' : 'text-main'" x-text="(hint.kind === 'empty' || hint.kind === 'empty_finalize') ? 'пусто' : hint.token"></span>
+                                <span x-show="hint.label" class="text-muted truncate max-w-[210px]" x-text="hint.label"></span>
+                            </button>
+                        </template>
+                    </div>
+                </template>
             </div>
         </div>
 
@@ -609,6 +653,11 @@
                                 </button>
                             </div>
 
+                            <!-- Подсказка о лишнем дефисе (пропущен обязательный параметр) -->
+                            <div x-show="decoderResult.partial.extra_dash && !decoderResult.partial.sep_fix" class="pill-amber rounded-xl px-3.5 py-2.5 text-xs sm:text-sm">
+                                Обнаружен лишний дефис — похоже, пропущен обязательный параметр или указан лишний разделитель в конце. Нажмите на красный хвост ниже, чтобы откатить.
+                            </div>
+
                             <!-- Кликабельная починка перепутанного разделителя (напр. SC-SDAA-25-50 -> SC-SDAA-25x50) -->
                             <template x-if="decoderResult.partial.sep_fix">
                                 <button
@@ -625,7 +674,13 @@
                             <div class="surface-sub rounded-xl p-3.5 text-xs sm:text-sm space-y-2.5">
                                 <div class="flex flex-wrap gap-1.5 items-center">
                                     <template x-for="(mt, mi) in (decoderResult.partial.matched || [])" :key="'pm-' + mi">
-                                        <span x-show="!mt.skipped" class="pill-emerald font-mono font-semibold px-2 py-0.5 rounded-md" :title="mt.slot_name + ': ' + mt.desc" x-text="mt.value"></span>
+                                        <span
+                                            x-show="!mt.skipped || mt.explicit_empty"
+                                            class="font-mono font-semibold px-2 py-0.5 rounded-md"
+                                            :class="mt.explicit_empty ? 'pill-slate italic opacity-75' : 'pill-emerald'"
+                                            :title="mt.slot_name + ': ' + mt.desc"
+                                            x-text="mt.explicit_empty ? 'пусто' : mt.value"
+                                        ></span>
                                     </template>
                                     <button
                                         type="button"
