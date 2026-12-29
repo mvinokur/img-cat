@@ -9,7 +9,7 @@
                     class="px-3 py-1 rounded-[9px] flex items-center gap-1.5 cursor-pointer"
                 >
                     <svg class="ico ico-sm"><use href="#i-sparkles"/></svg>
-                    <span x-text="activeTab === 'catalog' ? 'Новые и обновлённые' : 'Новые фото'"></span>
+                    <span x-text="activeTab === 'catalog' ? 'Новые' : 'Новые'"></span>
                     <span
                         x-show="(activeTab === 'catalog' ? recentCatalogs.length : recentMedia.length) > 0"
                         class="font-mono text-[10px] surface-sub text-main px-1.5 py-0.5 rounded leading-none"
