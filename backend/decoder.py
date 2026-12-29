@@ -290,8 +290,8 @@ def _normalize_sku(raw: str, norm: dict[str, Any] | None = None) -> str:
     else:
         s = s.replace("…", "..")
 
-    s = re.sub(r"\s*-\s*", "-", s)
-    s = re.sub(r"\s+", " ", s).strip()
+    # Пробелы внутри артикула — мягкий визуальный разделитель кубиков (напр. "SC-MHC2-10 D" == "SC-MHC2-10D")
+    s = re.sub(r"\s+", "", s)
     return _format_sku_display(s)
 
 
